@@ -1,0 +1,121 @@
+{
+  "projectType": "saas",
+  "projectName": "NMIS",
+  "projectDescription": "Open Source Network Management System for SNMP-based network monitoring and management",
+  "theme": "aspen",
+  "primaryColor": "#1c6cdc",
+  "lightColor": "#8ab4ec",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/network-discovery",
+              "features/snmp-monitoring",
+              "features/device-management",
+              "features/performance-data",
+              "features/event-management"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/overview",
+              "configuration/nodes",
+              "configuration/models",
+              "configuration/access-control",
+              "configuration/locations-contacts"
+            ]
+          },
+          {
+            "group": "Device Models",
+            "pages": [
+              "models/overview",
+              "models/cisco",
+              "models/huawei",
+              "models/juniper",
+              "models/custom-models"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "administration/cli-tools",
+              "administration/node-admin",
+              "administration/database",
+              "administration/backup-restore",
+              "administration/troubleshooting"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker",
+              "deployment/requirements",
+              "deployment/architecture"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core Libraries",
+            "pages": [
+              "api/nmisng",
+              "api/node",
+              "api/inventory",
+              "api/events"
+            ]
+          },
+          {
+            "group": "CLI Commands",
+            "pages": [
+              "api/nmis-cli",
+              "api/node-admin",
+              "api/model-tool"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "SNMP-based network device discovery and monitoring",
+    "Real-time performance data collection and graphing",
+    "Event management and alerting system",
+    "Extensive device model library (Cisco, Huawei, Juniper, F5, etc.)",
+    "Web-based management interface",
+    "Role-based access control and authentication",
+    "Distributed polling engine architecture",
+    "MongoDB-backed data storage",
+    "Docker containerization support",
+    "Customizable device models and configurations"
+  ],
+  "publicApiSurface": [
+    "NMISNG - Core network management library",
+    "NMISNG::Node - Node management and operations",
+    "NMISNG::DB - Database operations",
+    "NMISNG::Events - Event handling and management",
+    "NMISNG::Inventory - Device inventory management",
+    "NMISNG::Auth - Authentication and authorization",
+    "nmis-cli - Command-line interface tool",
+    "node_admin.pl - Node administration tool",
+    "model_tool.pl - Device model management",
+    "import_nodes.pl - Bulk node import utility",
+    "polling_summary9.pl - Polling statistics tool"
+  ]
+}
