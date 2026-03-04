@@ -1,0 +1,267 @@
+---
+title: Network Discovery
+description: Automated network device discovery using SNMP, subnet scanning, and neighbor detection protocols
+---
+
+## Overview
+
+NMIS provides comprehensive network discovery capabilities to automatically find and add devices to your monitoring environment. The discovery engine uses multiple methods including SNMP polling, subnet scanning, and neighbor detection protocols like CDP and LLDP.
+
+<CardGroup cols={2}>
+  <Card title="SNMP Discovery" icon="magnifying-glass">
+    Query devices using SNMP to gather system information and identify device types
+  </Card>
+  <Card title="Subnet Scanning" icon="network-wired">
+    Scan IP ranges to find active devices and automatically add them to monitoring
+  </Card>
+  <Card title="CDP/LLDP Detection" icon="sitemap">
+    Discover network topology by collecting neighbor information from Layer 2 protocols
+  </Card>
+  <Card title="Auto-Classification" icon="tags">
+    Automatically classify discovered devices based on SNMP sysObjectID and vendor information
+  </Card>
+</CardGroup>
+
+## Discovery Methods
+
+### SNMP-Based Discovery
+
+NMIS uses SNMP to query devices and gather identifying information including:
+
+- **sysObjectID**: Unique identifier for device type and vendor
+- **sysDescr**: System description containing hardware and software details
+- **sysName**: Configured hostname
+- **sysLocation** and **sysContact**: Device metadata
+
+The discovery process attempts multiple SNMP versions (v1, v2c, v3) with configured community strings or credentials.
+
+```perl
+# From Node.pm:75-89
+sub new {
+    my ( $class, %args ) = @_;    
+    return if ( !$args{nmisng} );
+    return if ( !$args{uuid} );
+    
+    my $self = {
+        _nmisng            => $args{nmisng},
+        _id                => $args{_id} // $args{id} // undef,
+        uuid               => $args{uuid},
+        collection         => $args{nmisng}->nodes_collection(),
+        encryption_enabled => NMISNG::Util::getbool($args{nmisng}->config->{'global_enable_password_encryption'})
+    };
+    bless( $self, $class );
+}
+```
+
+### Subnet Scanning
+
+Define IP ranges or subnets to scan for active devices:
+
+<CodeGroup>
+```bash CLI Command
+# Discover devices in a subnet
+nmis-cli act=discover subnet=192.168.1.0/24
+
+# Discover with specific SNMP community
+nmis-cli act=discover subnet=10.0.0.0/16 community=public
+```
+
+```bash Manual Discovery
+# Discover a single device
+nmis-cli act=discover host=192.168.1.1 community=private
+
+# Discover with SNMPv3 credentials
+nmis-cli act=discover host=10.0.0.1 version=snmpv3 \
+  username=nmisuser authpassword=auth123 privpassword=priv456
+```
+</CodeGroup>
+
+<Note>
+Discovery operations can be scheduled to run automatically using the NMIS scheduler. This ensures your device inventory stays up-to-date as network changes occur.
+</Note>
+
+### CDP and LLDP Neighbor Discovery
+
+NMIS collects neighbor information from Cisco Discovery Protocol (CDP) and Link Layer Discovery Protocol (LLDP) to:
+
+- Map network topology automatically
+- Discover connected devices that may not be in configured subnets
+- Build neighbor relationships for visualization
+
+**CDP Information Collected:**
+- Neighbor device ID
+- Neighbor IP address
+- Platform and capabilities
+- Interface connections
+
+**LLDP Information Collected:**
+- System name and description
+- Management addresses
+- Port descriptions
+- System capabilities
+
+## Discovery Configuration
+
+### Default Configuration
+
+NMIS uses sensible defaults for discovery that can be customized:
+
+```perl
+# From Node.pm:195-207
+sub _defaults {
+    my ( $self, $configuration ) = @_;    
+    $configuration->{port} //= 161;
+    $configuration->{max_msg_size} //= $self->nmisng->config->{snmp_max_msg_size};
+    $configuration->{max_repetitions} //= 0;
+    # Set default polling policy
+    $configuration->{polling_policy} ||= "default";
+    
+    return $configuration;
+}
+```
+
+### Discovery Parameters
+
+<ParamField path="subnet" type="string">
+  IP subnet to scan in CIDR notation (e.g., 192.168.1.0/24)
+</ParamField>
+
+<ParamField path="community" type="string">
+  SNMP community string for SNMPv1/v2c authentication
+</ParamField>
+
+<ParamField path="version" type="string">
+  SNMP version to use: snmpv1, snmpv2c, or snmpv3
+</ParamField>
+
+<ParamField path="port" type="number" default="161">
+  SNMP port to query
+</ParamField>
+
+<ParamField path="timeout" type="number" default="3">
+  SNMP timeout in seconds
+</ParamField>
+
+<ParamField path="retries" type="number" default="2">
+  Number of SNMP retry attempts
+</ParamField>
+
+## CLI Discovery Commands
+
+### Basic Discovery
+
+```bash
+# Discover all devices in configuration
+nmis-cli act=discover
+
+# Discover specific subnet
+nmis-cli act=discover subnet=192.168.1.0/24
+
+# Discover with custom community
+nmis-cli act=discover subnet=10.0.0.0/24 community=mycommunity
+```
+
+### Advanced Discovery Options
+
+```bash
+# SNMPv3 discovery
+nmis-cli act=discover host=192.168.1.1 \
+  version=snmpv3 \
+  username=nmis \
+  authprotocol=sha \
+  authpassword=authpass123 \
+  privprotocol=aes \
+  privpassword=privpass456
+
+# Discover and auto-add to group
+nmis-cli act=discover subnet=10.0.0.0/24 group=Branch-Office
+
+# Test discovery without saving
+nmis-cli act=discover-test host=192.168.1.1
+```
+
+<Warning>
+Discovery operations can generate significant SNMP traffic. For large networks, consider:
+- Running discovery during maintenance windows
+- Using rate limiting or smaller subnet ranges
+- Testing with discover-test before committing changes
+</Warning>
+
+## Node Properties Set During Discovery
+
+When devices are discovered, NMIS automatically configures:
+
+| Property | Source | Description |
+|----------|--------|-------------|
+| `name` | sysName or IP | Device identifier |
+| `host` | IP address | Management IP |
+| `group` | Configuration | Logical grouping |
+| `nodeModel` | sysObjectID lookup | Device model template |
+| `nodeType` | Model classification | router, switch, server, etc. |
+| `nodeVendor` | sysDescr/sysObjectID | Cisco, Juniper, etc. |
+| `sysDescr` | SNMP | System description |
+| `sysObjectID` | SNMP | Vendor OID |
+| `sysLocation` | SNMP | Physical location |
+| `sysContact` | SNMP | Contact information |
+
+## Integration with Models
+
+Discovered devices are automatically matched to model files based on their `sysObjectID`. NMIS includes pre-built models for hundreds of device types:
+
+- Cisco routers and switches
+- Juniper devices
+- HP/Aruba equipment
+- Net-SNMP servers
+- Generic SNMP devices
+
+<Card title="Related: Device Management" icon="server" href="/features/device-management">
+  Learn how to manage discovered nodes, create custom groups, and configure device properties
+</Card>
+
+## Discovery Best Practices
+
+1. **Start Small**: Test discovery on a small subnet before scanning large ranges
+2. **Use SNMPv3**: Whenever possible, use SNMPv3 for secure authentication
+3. **Schedule Regular Discovery**: Automate discovery to keep inventory current
+4. **Validate Models**: Ensure discovered devices are matched to appropriate model files
+5. **Document Community Strings**: Maintain a secure inventory of SNMP credentials by subnet
+6. **Monitor Discovery Logs**: Review logs to identify failed discovery attempts
+
+## Troubleshooting Discovery
+
+### Common Issues
+
+**No devices discovered:**
+- Verify SNMP is enabled on target devices
+- Check firewall rules allow UDP port 161
+- Confirm community string or SNMPv3 credentials are correct
+- Test connectivity with `snmpwalk` command
+
+**Devices discovered but wrong model:**
+- Check sysObjectID mapping in model files
+- Review discovery logs for classification details
+- Manually set nodeModel if auto-classification fails
+
+**Slow discovery:**
+- Reduce subnet size or increase timeout
+- Check network latency to target devices
+- Consider parallel discovery for large networks
+
+```bash
+# Enable debug logging for discovery
+nmis-cli act=discover subnet=192.168.1.0/24 debug=9
+
+# Test SNMP connectivity
+snmpwalk -v2c -c public 192.168.1.1 sysDescr
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="SNMP Monitoring" icon="chart-line" href="/features/snmp-monitoring">
+    Configure SNMP polling and data collection for discovered devices
+  </Card>
+  <Card title="Device Management" icon="cog" href="/features/device-management">
+    Manage node properties, groups, and custom attributes
+  </Card>
+</CardGroup>

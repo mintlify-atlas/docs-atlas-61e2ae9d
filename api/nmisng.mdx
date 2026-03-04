@@ -1,0 +1,425 @@
+---
+title: "NMISNG"
+description: "Core NMISNG library for network management system operations"
+---
+
+## Overview
+
+The `NMISNG` module is the central library for NMIS network management operations. It provides access to nodes, events, inventory, and database operations. This is the main entry point for interacting with the NMIS system.
+
+**Version:** 9.6.5
+
+**Location:** `lib/NMISNG.pm`
+
+## Constructor
+
+### new()
+
+Creates a new NMISNG object instance.
+
+<ParamField path="config" type="hash" required>
+  Configuration hash containing NMIS configuration
+</ParamField>
+
+<ParamField path="log" type="NMISNG::Log" required>
+  NMISNG::Log object for logging
+</ParamField>
+
+<ParamField path="db" type="MongoDB::Database">
+  MongoDB database object. If not provided, automatically connects to database using configuration
+</ParamField>
+
+<ParamField path="drop_unwanted_indices" type="boolean" default="0">
+  Whether to drop unwanted database indices during initialization
+</ParamField>
+
+<ParamField path="existing_timed_collections" type="hash">
+  List of existing timed collections (created dynamically). Hash of collection name => 1
+</ParamField>
+
+<ParamField path="tests" type="hash">
+  Test collection names for running tests. Specify with keys like `nodes_test_collection`, `events_test_collection`
+</ParamField>
+
+```perl
+use NMISNG;
+use NMISNG::Log;
+
+my $config = NMISNG::Util::loadConfTable();
+my $log = NMISNG::Log->new(level => "info");
+
+my $nmisng = NMISNG->new(
+    config => $config,
+    log => $log,
+    drop_unwanted_indices => 0
+);
+```
+
+<ResponseField name="nmisng" type="NMISNG">
+  Returns NMISNG object on success, dies on error
+</ResponseField>
+
+## Core Methods
+
+### config()
+
+Returns the configuration hash.
+
+```perl
+my $config = $nmisng->config();
+my $db_name = $config->{db_name};
+```
+
+<ResponseField name="config" type="hash">
+  Configuration hash reference
+</ResponseField>
+
+### log()
+
+Returns the log object.
+
+```perl
+$nmisng->log->info("Starting operation");
+$nmisng->log->error("Failed to connect: $error");
+```
+
+<ResponseField name="log" type="NMISNG::Log">
+  NMISNG::Log object
+</ResponseField>
+
+## Node Operations
+
+### get_nodes_model()
+
+Retrieves nodes based on filter criteria.
+
+<ParamField path="filter" type="hash">
+  Filter criteria (e.g., `{"activated.NMIS" => 1, group => "Distribution"}`)
+</ParamField>
+
+<ParamField path="fields_hash" type="hash">
+  Specify which fields to return (e.g., `{uuid => 1, name => 1}`)
+</ParamField>
+
+<ParamField path="sort" type="hash">
+  Sort criteria (e.g., `{name => 1}` for ascending)
+</ParamField>
+
+<ParamField path="skip" type="integer">
+  Number of records to skip (pagination)
+</ParamField>
+
+<ParamField path="limit" type="integer">
+  Maximum number of records to return
+</ParamField>
+
+```perl
+# Get all active nodes
+my $nodes_model = $nmisng->get_nodes_model(
+    filter => {"activated.NMIS" => 1}
+);
+
+if (my $error = $nodes_model->error) {
+    die "Failed to get nodes: $error";
+}
+
+foreach my $node_data (@{$nodes_model->data}) {
+    print "Node: $node_data->{name}\n";
+}
+```
+
+<ResponseField name="model" type="NMISNG::ModelData">
+  ModelData object containing node records. Check `->error` for errors, `->count` for number of results, `->data` for array of records
+</ResponseField>
+
+### node()
+
+Retrieve or create a node object.
+
+<ParamField path="uuid" type="string">
+  Node UUID (for existing node)
+</ParamField>
+
+<ParamField path="name" type="string">
+  Node name (alternative to UUID)
+</ParamField>
+
+<ParamField path="filter" type="hash">
+  Filter criteria to find node
+</ParamField>
+
+```perl
+# Get node by UUID
+my $node = $nmisng->node(uuid => "abc-123-def");
+
+# Get node by name
+my $node = $nmisng->node(filter => {name => "router01"});
+
+# Check node exists
+if ($node && !$node->is_new) {
+    print "Node name: " . $node->name . "\n";
+}
+```
+
+<ResponseField name="node" type="NMISNG::Node">
+  NMISNG::Node object or undef if not found
+</ResponseField>
+
+### get_node_names()
+
+Retrieve node names by UUID.
+
+```perl
+my $names = $nmisng->get_node_names(uuid => "abc-123");
+print "Node name: $names->[0]\n";
+```
+
+### expand_node_selection()
+
+Expands multiple node selection filters sequentially (f1 OR f2).
+
+<ParamField path="selectors" type="array">
+  Array of filter hashes
+</ParamField>
+
+```perl
+my $nodes = $nmisng->expand_node_selection(
+    {group => "Core"},
+    {roleType => "distribution"}
+);
+```
+
+<ResponseField name="modeldata" type="NMISNG::ModelData">
+  ModelData object with matching active nodes
+</ResponseField>
+
+## Inventory Operations
+
+### get_inventory_model()
+
+Retrieve inventory items with filtering.
+
+<ParamField path="cluster_id" type="string">
+  Cluster ID to filter by
+</ParamField>
+
+<ParamField path="node_uuid" type="string">
+  Node UUID to filter by
+</ParamField>
+
+<ParamField path="concept" type="string">
+  Inventory concept (e.g., "interface", "service", "catchall")
+</ParamField>
+
+<ParamField path="filter" type="hash">
+  Additional filter criteria (e.g., `{historic => 0, enabled => 1}`)
+</ParamField>
+
+<ParamField path="class_name" type="hash">
+  Specify class instantiation mapping (e.g., `{concept => \&NMISNG::Inventory::get_inventory_class}`)
+</ParamField>
+
+```perl
+# Get all enabled interfaces for a node
+my $inv_model = $nmisng->get_inventory_model(
+    node_uuid => $node->uuid,
+    concept => "interface",
+    filter => {enabled => 1, historic => 0}
+);
+
+if (my $error = $inv_model->error) {
+    die "Failed: $error";
+}
+
+print "Found " . $inv_model->count . " interfaces\n";
+```
+
+<ResponseField name="model" type="NMISNG::ModelData">
+  ModelData object with inventory records
+</ResponseField>
+
+## Event Operations
+
+### events()
+
+Returns the events manager object.
+
+```perl
+my $events = $nmisng->events();
+```
+
+<ResponseField name="events" type="NMISNG::Events">
+  NMISNG::Events object for event operations
+</ResponseField>
+
+### get_events_model()
+
+Retrieve events based on filter criteria.
+
+<ParamField path="filter" type="hash">
+  Filter criteria (e.g., `{node_uuid => $uuid, historic => 0, active => 1}`)
+</ParamField>
+
+```perl
+my $events_model = $nmisng->get_events_model(
+    filter => {
+        node_uuid => $node->uuid,
+        historic => 0,
+        active => 1
+    }
+);
+
+foreach my $event (@{$events_model->data}) {
+    print "Event: $event->{event}, Level: $event->{level}\n";
+}
+```
+
+<ResponseField name="model" type="NMISNG::ModelData">
+  ModelData object with event records
+</ResponseField>
+
+## Threshold and Metrics
+
+### compute_thresholds()
+
+Computes thresholds for a node.
+
+<ParamField path="sys" type="NMISNG::Sys" required>
+  Sys object for the node
+</ParamField>
+
+<ParamField path="running_independently" type="boolean" default="0">
+  Whether running standalone (affects saving behavior)
+</ParamField>
+
+<ParamField path="force" type="boolean" default="0">
+  Force threshold computation even if node is down
+</ParamField>
+
+```perl
+my $S = NMISNG::Sys->new(nmisng => $nmisng);
+$S->init(node => $node, snmp => 0);
+
+$nmisng->compute_thresholds(
+    sys => $S,
+    running_independently => 1
+);
+```
+
+### compute_all_thresholds()
+
+Computes thresholds for all active nodes.
+
+```perl
+$nmisng->compute_all_thresholds();
+```
+
+### compute_metrics()
+
+Computes overall network metrics for all nodes/groups.
+
+```perl
+my $result = $nmisng->compute_metrics();
+if ($result->{success}) {
+    print "Metrics computed successfully\n";
+}
+```
+
+<ResponseField name="result" type="hash">
+  Hash with `success` (boolean) and optional `error` (string)
+</ResponseField>
+
+## Database Maintenance
+
+### dbcleanup()
+
+Removes orphaned database records.
+
+<ParamField path="simulate" type="boolean" default="0">
+  Simulate cleanup without actually removing records
+</ParamField>
+
+```perl
+my $result = $nmisng->dbcleanup(simulate => 1);
+if ($result->{success}) {
+    foreach my $msg (@{$result->{info}}) {
+        print "$msg\n";
+    }
+}
+```
+
+<ResponseField name="result" type="hash">
+  Hash with `success` (boolean), `error` (string if failed), and `info` (array of messages)
+</ResponseField>
+
+### config_backup()
+
+Creates a backup of NMIS configuration.
+
+```perl
+my $result = $nmisng->config_backup();
+if ($result->{success}) {
+    print "Backup created: $result->{file}\n";
+} else {
+    print "Backup failed: $result->{error}\n";
+}
+```
+
+<ResponseField name="result" type="hash">
+  Hash with `success` (boolean), optional `error` (string), and `file` (backup file path)
+</ResponseField>
+
+## Collection Accessors
+
+The following methods return MongoDB collection handles:
+
+- `nodes_collection()` - Nodes collection
+- `events_collection()` - Events collection
+- `inventory_collection()` - Inventory collection
+- `latest_data_collection()` - Latest data collection
+- `queue_collection()` - Job queue collection
+- `opstatus_collection()` - Operational status collection
+- `status_collection()` - Status collection
+
+```perl
+my $nodes_coll = $nmisng->nodes_collection();
+my $events_coll = $nmisng->events_collection();
+```
+
+## Utility Methods
+
+### get_group_names()
+
+Returns list of all group names.
+
+```perl
+my @groups = $nmisng->get_group_names();
+foreach my $group (@groups) {
+    print "Group: $group\n";
+}
+```
+
+### ensure_indexes()
+
+Ensures all database indexes are created.
+
+<ParamField path="drop_unwanted" type="boolean" default="0">
+  Whether to drop unwanted indexes
+</ParamField>
+
+```perl
+$nmisng->ensure_indexes(drop_unwanted => 0);
+```
+
+## Constants
+
+<ResponseField name="VERSION" type="string" value="9.6.5">
+  NMISNG module version
+</ResponseField>
+
+## See Also
+
+- [NMISNG::Node](/api/node) - Node operations
+- [NMISNG::Inventory](/api/inventory) - Inventory management
+- [NMISNG::Events](/api/events) - Event system
+- [NMISNG::Event](/api/events#event-object) - Individual event operations

@@ -1,80 +1,449 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick Start Guide
+description: Get started with NMIS by monitoring your first network device
 ---
 
-## Get started in three steps
+# Quick Start Guide
 
-Get your documentation site running locally and make your first customization.
+This guide will help you get from a fresh NMIS installation to monitoring your first network device.
 
-### Step 1: Set up your local environment
+## Prerequisites
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+Before starting, ensure:
 
-### Step 2: Deploy your changes
+- NMIS is installed and daemons are running
+- You have access to the NMIS web interface
+- You have a network device with SNMP enabled
+- You know the device's IP address and SNMP community string
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Info>
+If you haven't installed NMIS yet, see the [Installation Guide](/installation).
+</Info>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+## Access the Web Interface
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
 
-### Step 3: Go live
+<Step title="Open Your Browser">
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+Navigate to your NMIS installation:
 
-## Next steps
+```
+http://your-server-ip/nmis9/
+```
 
-Now that you have your docs running, explore these key features:
+Or if using HTTPS:
 
-<CardGroup cols={2}>
+```
+https://your-server-ip/nmis9/
+```
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+</Step>
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+<Step title="Log In">
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+Use your credentials to log in. Default authentication depends on your installation method:
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+- **Local authentication**: Username/password configured during installation
+- **System authentication**: Your system user credentials
+- **LDAP/Active Directory**: If configured
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+For security, change default passwords immediately in production environments.
 </Note>
+
+</Step>
+
+<Step title="Verify NMIS is Running">
+
+Check that NMIS daemons are active by running from the command line:
+
+```bash
+/usr/local/nmis9/bin/nmis-cli act=status
+```
+
+You should see output similar to (from `/home/daytona/workspace/source/bin/nmis-cli:398-403`):
+
+```
+PID             Daemon Role
+1234            nmisd.scheduler
+1235            nmisd.worker
+1236            nmisd.fping
+```
+
+</Step>
+
+</Steps>
+
+## Add Your First Node via CLI
+
+The fastest way to add a device is using the command-line interface.
+
+<Steps>
+
+<Step title="Prepare Node Information">
+
+Gather the following information about your device:
+
+- **Name**: A descriptive name (e.g., "core-router-01")
+- **IP Address**: The management IP address
+- **SNMP Community**: Usually "public" for read-only access
+- **Group**: Logical grouping (e.g., "Routers", "Switches")
+- **Node Type**: Device type (e.g., "router", "switch")
+
+</Step>
+
+<Step title="Create Node Using node_admin.pl">
+
+Use the `node_admin.pl` script to create a node. First, let's look at the create template:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=mktemplate
+```
+
+This shows you the full structure. For a basic node, create a JSON file:
+
+```json node.json
+{
+  "name": "core-router-01",
+  "host": "192.168.1.1",
+  "group": "Routers",
+  "configuration": {
+    "active": true,
+    "collect": true,
+    "ping": true,
+    "community": "public",
+    "version": "snmpv2c",
+    "port": 161,
+    "model": "automatic",
+    "netType": "wan",
+    "nodeType": "router",
+    "roleType": "core"
+  }
+}
+```
+
+<Note>
+The `model` field set to "automatic" allows NMIS to auto-detect the device type.
+</Note>
+
+</Step>
+
+<Step title="Import the Node">
+
+Create the node from your JSON file:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=create file=node.json
+```
+
+From `/home/daytona/workspace/source/admin/node_admin.pl:290-395`, the create action will:
+
+1. Validate the node configuration
+2. Generate a UUID for the node
+3. Save to the MongoDB database
+4. Set up initial inventory structures
+
+</Step>
+
+<Step title="Verify Node Was Added">
+
+List all nodes to verify:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=list
+```
+
+For more details about a specific node:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=show node=core-router-01
+```
+
+</Step>
+
+</Steps>
+
+## Alternative: Quick Node Addition via CLI
+
+You can also use the simpler nmis-cli schedule command to trigger a node collection:
+
+<CodeGroup>
+
+```bash Create and Collect
+# Schedule immediate collection for a new node
+/usr/local/nmis9/bin/nmis-cli act=schedule job.type=collect \
+  job.node=core-router-01 \
+  at=now
+```
+
+```bash Update Existing Node
+# Update an existing node's configuration
+/usr/local/nmis9/admin/node_admin.pl act=set \
+  node=core-router-01 \
+  entry.configuration.community=private
+```
+
+</CodeGroup>
+
+From `/home/daytona/workspace/source/bin/nmis-cli:413-505`, the schedule action creates jobs that the NMIS workers will process.
+
+## Monitoring Your Device
+
+<Steps>
+
+<Step title="Trigger Initial Collection">
+
+Force an immediate data collection for your new node:
+
+```bash
+/usr/local/nmis9/bin/nmis-cli act=schedule \
+  job.type=collect \
+  job.node=core-router-01 \
+  job.force=1
+```
+
+The `job.force=1` parameter bypasses normal scheduling and collects immediately.
+
+</Step>
+
+<Step title="View Node Status">
+
+In the web interface:
+
+1. Navigate to **Network** → **Node Admin**
+2. Find your device in the list
+3. Click on the node name to view details
+
+You should see:
+
+- Node status (Up/Down)
+- SNMP information
+- System details
+- Interface list
+
+</Step>
+
+<Step title="Check Collection Results">
+
+View what data NMIS collected:
+
+```bash
+# Show node inventory
+/usr/local/nmis9/admin/node_admin.pl act=show \
+  node=core-router-01 \
+  inventory=true
+```
+
+This displays collected inventory items like interfaces, storage, CPU, etc.
+
+</Step>
+
+</Steps>
+
+## View Graphs and Reports
+
+<Steps>
+
+<Step title="Access Node Graphs">
+
+In the web interface:
+
+1. Click on your node name
+2. Navigate to the **Graphs** section
+3. Select metrics to view:
+   - Interface traffic
+   - CPU utilization
+   - Memory usage
+   - Response time
+
+</Step>
+
+<Step title="Customize Collection">
+
+Adjust what gets collected by modifying the node configuration:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=set \
+  node=core-router-01 \
+  entry.configuration.collect=true \
+  entry.configuration.ping=true
+```
+
+</Step>
+
+</Steps>
+
+## Common Node Operations
+
+### List All Nodes
+
+```bash
+# Simple list
+/usr/local/nmis9/admin/node_admin.pl act=list
+
+# List with groups
+/usr/local/nmis9/admin/node_admin.pl act=list wantgroup=true
+
+# List with UUIDs
+/usr/local/nmis9/admin/node_admin.pl act=list wantuuid=true
+
+# List specific group
+/usr/local/nmis9/admin/node_admin.pl act=list group=Routers
+```
+
+### Update Node Configuration
+
+```bash
+# Change SNMP community
+/usr/local/nmis9/admin/node_admin.pl act=set \
+  node=core-router-01 \
+  entry.configuration.community=newsecret
+
+# Change group
+/usr/local/nmis9/admin/node_admin.pl act=set \
+  node=core-router-01 \
+  entry.configuration.group=Core-Network
+
+# Enable/disable collection
+/usr/local/nmis9/admin/node_admin.pl act=set \
+  node=core-router-01 \
+  entry.configuration.collect=false
+```
+
+### Delete a Node
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=delete \
+  node=core-router-01 \
+  confirm=YES
+```
+
+<Warning>
+Node deletion is permanent and requires `confirm=YES` in uppercase!
+</Warning>
+
+## Scheduling Collections
+
+From `/home/daytona/workspace/source/bin/nmis-cli:141-194`, NMIS supports flexible job scheduling:
+
+```bash
+# Schedule collection for specific time
+/usr/local/nmis9/bin/nmis-cli act=schedule \
+  job.type=collect \
+  job.node=core-router-01 \
+  at="2026-03-05 14:30"
+
+# Schedule with priority (0=lowest, 1=highest)
+/usr/local/nmis9/bin/nmis-cli act=schedule \
+  job.type=collect \
+  job.node=core-router-01 \
+  job.priority=1
+
+# Schedule update operation
+/usr/local/nmis9/bin/nmis-cli act=schedule \
+  job.type=update \
+  job.node=core-router-01
+```
+
+### View Scheduled Jobs
+
+```bash
+# List all schedules
+/usr/local/nmis9/bin/nmis-cli act=list-schedules
+
+# List with details
+/usr/local/nmis9/bin/nmis-cli act=list-schedules verbose=true
+
+# List only active jobs
+/usr/local/nmis9/bin/nmis-cli act=list-schedules only=active
+```
+
+## Troubleshooting
+
+### Node Not Collecting Data
+
+<Steps>
+
+<Step title="Verify SNMP Connectivity">
+
+Test SNMP access from the NMIS server:
+
+```bash
+snmpwalk -v2c -c public 192.168.1.1 system
+```
+
+If this fails, check:
+- Device SNMP configuration
+- Firewall rules
+- Community string
+
+</Step>
+
+<Step title="Check Node Configuration">
+
+Verify the node settings:
+
+```bash
+/usr/local/nmis9/admin/node_admin.pl act=show \
+  node=core-router-01
+```
+
+Ensure:
+- `active=true`
+- `collect=true`
+- Correct IP address
+- Correct SNMP settings
+
+</Step>
+
+<Step title="Review Logs">
+
+Check NMIS logs for errors:
+
+```bash
+tail -f /usr/local/nmis9/logs/nmis.log
+```
+
+</Step>
+
+</Steps>
+
+### Node Shows as Down
+
+1. **Verify connectivity**: Can you ping the device?
+2. **Check SNMP**: Is SNMP responding?
+3. **Review collection logs**: Look for specific error messages
+
+```bash
+# Force a collection to see errors
+/usr/local/nmis9/bin/nmis-cli act=schedule \
+  job.type=collect \
+  job.node=core-router-01 \
+  job.force=1 \
+  job.verbosity=9
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Add More Devices" icon="plus">
+    Expand your monitoring by adding additional network devices
+  </Card>
+  <Card title="Configure Thresholds" icon="bell">
+    Set up alerts for performance thresholds and events
+  </Card>
+  <Card title="Create Groups" icon="folder">
+    Organize devices into logical groups for easier management
+  </Card>
+  <Card title="Explore Reporting" icon="chart-line">
+    Generate reports on network performance and availability
+  </Card>
+</CardGroup>
+
+## Additional Resources
+
+- **Node Configuration Reference**: All available node parameters
+- **SNMP Configuration Guide**: Detailed SNMP setup instructions
+- **Model Documentation**: Understanding device models
+- **CLI Reference**: Complete command-line tool documentation

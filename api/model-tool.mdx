@@ -1,0 +1,547 @@
+---
+title: model_tool.pl
+description: NMIS model development and validation tool
+---
+
+## Overview
+
+`model_tool.pl` is a command-line tool for developing, testing, and validating NMIS device models. It discovers SNMP capabilities, checks model structure, and validates models against schema definitions.
+
+**Location**: `~/admin/model_tool.pl`
+
+**Version**: Part of NMIS 9 core
+
+## Command-Line Options
+
+<ParamField path="debug" type="integer" default="0">
+  Set debugging level:
+  - `1`: Basic debug info
+  - `2`: Detailed debug with data structures
+  - `3`: Verbose debug with schema details
+  - `4`: Maximum verbosity
+</ParamField>
+
+<ParamField path="errors" type="boolean" default="true">
+  Display model errors and warnings.
+</ParamField>
+
+<ParamField path="conf" type="string">
+  Path to configuration directory (default: uses NMIS config).
+</ParamField>
+
+## Discovery Operations
+
+### Node Discovery
+
+Discover SNMP MIBs supported by a node and identify applicable models.
+
+<CodeGroup>
+```bash Basic Discovery
+model_tool.pl node=router1
+```
+
+```bash Discovery with Output File
+model_tool.pl node=router1 file=/tmp/router1-discovery.txt
+```
+
+```bash Detailed Discovery
+model_tool.pl node=router1 debug=2
+```
+
+```bash Generate New Model
+model_tool.pl node=router1 model=MyNewModel
+```
+
+```bash With Common Exclusions
+model_tool.pl node=router1 model=MyNewModel \
+  common_exclude="Health|Environment"
+```
+</CodeGroup>
+
+<ParamField path="node" type="string" required>
+  NMIS node name to discover. Node must exist and be active.
+</ParamField>
+
+<ParamField path="file" type="string">
+  Output file for detailed discovery results (TAB-delimited CSV format).
+</ParamField>
+
+<ParamField path="model" type="string">
+  Name for auto-generated model. If specified, creates `Model-<name>.nmis`.
+</ParamField>
+
+<ParamField path="common_exclude" type="string">
+  Regular expression to exclude Common-* models from auto-generated model.
+</ParamField>
+
+**Discovery Process:**
+
+1. Connects to node via SNMP
+2. Tests all known SNMP OIDs from model files
+3. Identifies supported MIBs and model sections
+4. Reports which models and sections apply to the device
+5. Optionally generates a new model file
+
+**Discovery Output Example:**
+
+```
+node:           router1
+sysDescr:       Cisco IOS Software, Version 15.2(4)M3
+sysObjectID:    1.3.6.1.4.1.9.1.1045
+nodeVendor:     Cisco Systems
+nodeModel:      CiscoRouter
+
+Common Things to Include:
+  Adding common model Cisco-cef to model
+  Adding common model Cisco-cbqos to model
+
+System Health Sections:
+'sections' => 'addressTable,cdp,bgpPeer,ospfNbr'
+
+DISCOVERED: systemHealth Common-Cisco-cef.nmis systemHealth/sys/cefEntry 1.3.6.1.4.1.9.9.492.1.2.1 YES
+DISCOVERED: systemHealth Common-Cisco-cdp.nmis systemHealth/sys/cdp 1.3.6.1.4.1.9.9.23.1.2.1 YES
+```
+
+## Model Validation
+
+### Check Models
+
+Validate model structure and syntax across all models.
+
+<CodeGroup>
+```bash Check All Models
+model_tool.pl check=true
+```
+
+```bash Check with Details
+model_tool.pl check=true debug=2
+```
+
+```bash Check Without Errors
+model_tool.pl check=true errors=false
+```
+
+```bash Check Custom Models
+model_tool.pl check=true models_dir=models
+```
+
+```bash Check Default Models
+model_tool.pl check=true models_dir=models-default
+```
+</CodeGroup>
+
+<ParamField path="check" type="boolean" required>
+  Enable model checking mode.
+</ParamField>
+
+<ParamField path="models_dir" type="string" default="models-default">
+  Directory containing models to check: `models` or `models-default`.
+</ParamField>
+
+**Checks Performed:**
+
+- Model file syntax and structure
+- RRD variable name length (max 19 characters)
+- Required sections and properties
+- Graph type definitions and files
+- SNMP OID validity
+- Model schema compliance
+- Reference integrity
+
+**Validation Output Example:**
+
+```
+Processing Directory /usr/local/nmis9/models-default
+Processed 87 NMIS Model files.
+
+Checking graphtypes:
+  Graph file found for graph type abits: Graph-abits.nmis
+  Graph file found for graph type cpu: Graph-cpu.nmis
+  Graph file found for graph type interface: Graph-interface.nmis
+
+MODEL ERROR: RRD variable ifInOctetsLongName found longer than 19: Model-Example.nmis system/rrd/interface/snmp
+MODEL ERROR: missing file for graph type custom_graph: Graph-custom_graph.nmis
+
+15 model schema errors were found.
+```
+
+### Schema Operations
+
+#### Check Schema
+
+Validate models against the schema definition.
+
+<CodeGroup>
+```bash Check with Schema
+model_tool.pl check=true schema=true
+```
+
+```bash Check Without Schema
+model_tool.pl check=true schema=false
+```
+</CodeGroup>
+
+<ParamField path="schema" type="boolean" default="true">
+  Enable schema validation. Requires `Model-Schema.nmis` file.
+</ParamField>
+
+**Schema Files:**
+- Primary: `conf/Model-Schema.nmis`
+- Fallback: `conf-default/Model-Schema.nmis`
+
+#### Generate Schema
+
+Create or update the model schema file based on existing models.
+
+<CodeGroup>
+```bash Generate Schema
+model_tool.pl make_schema=true models_dir=models-default
+```
+
+```bash Generate with Debug
+model_tool.pl make_schema=true debug=2
+```
+</CodeGroup>
+
+<ParamField path="make_schema" type="boolean" required>
+  Enable schema generation mode. Overwrites existing schema file.
+</ParamField>
+
+<Note>
+Schema checking is automatically disabled during schema generation.
+</Note>
+
+## Advanced Operations
+
+### Check All Nodes
+
+Load all active nodes and validate their model assignments.
+
+```bash
+model_tool.pl nodes=true
+```
+
+<ParamField path="nodes" type="boolean" required>
+  Enable nodes checking mode.
+</ParamField>
+
+**Purpose:**
+- Verify all nodes can load their assigned models
+- Identify model compatibility issues
+- Detect missing or invalid model references
+
+## Model Structure Validation
+
+### RRD Variable Names
+
+RRD (Round Robin Database) variable names must be ≤19 characters due to RRDtool limitations.
+
+**Valid:**
+```perl
+'ifInOctets' => {
+  'oid' => 'ifInOctets',
+  'option' => 'counter,0:U'
+}
+```
+
+**Invalid:**
+```perl
+'ifInOctetsVeryLongName' => {  # ERROR: 22 characters
+  'oid' => 'ifInOctets',
+  'option' => 'counter,0:U'
+}
+```
+
+### Graph Type Validation
+
+Each `graphtype` referenced in a model must have a corresponding `Graph-*.nmis` file.
+
+**Model Section:**
+```perl
+'rrd' => {
+  'interface' => {
+    'graphtype' => 'bits,abits,maxbits,util,autil'
+  }
+}
+```
+
+**Required Files:**
+- `Graph-bits.nmis`
+- `Graph-abits.nmis`
+- `Graph-maxbits.nmis`
+- `Graph-util.nmis`
+- `Graph-autil.nmis`
+
+### SNMP OID Resolution
+
+OIDs must be resolvable via `nmis_mibs.oid` file or be numeric.
+
+**Valid Formats:**
+```perl
+'oid' => 'sysUpTime'              # Symbolic (must be in nmis_mibs.oid)
+'oid' => '1.3.6.1.2.1.1.3'        # Numeric
+'oid' => 'ifInOctets.1'           # Symbolic with index
+```
+
+**Invalid:**
+```perl
+'oid' => 'unknownMibObject'       # Not in nmis_mibs.oid
+```
+
+## Output Files
+
+### Discovery Output File
+
+Generated with `file=<path>` during discovery. TAB-delimited CSV format.
+
+**Columns:**
+- `node`: Node name
+- `nodeModel`: Assigned model
+- `Type`: `system` or `systemHealth`
+- `File`: Model filename
+- `Path`: Model section path
+- `Supported`: `YES` or `NO`
+- `SNMP_Object`: MIB object name
+- `SNMP_OID`: Numeric OID
+- `OID_Used`: OID queried
+- `result`: SNMP response value
+
+**Example:**
+```
+node    nodeModel       Type            File                    Path                            Supported       SNMP_Object     SNMP_OID                result
+router1 CiscoRouter     systemHealth    Common-Cisco-cef.nmis   systemHealth/sys/cefEntry      YES             cefFIBSummary   1.3.6.1.4.1.9.9.492.1   324
+router1 CiscoRouter     system          Model-CiscoRouter.nmis  system/sys/sysDescr            YES             sysDescr        1.3.6.1.2.1.1.1        Cisco IOS...
+```
+
+### Generated Model File
+
+Created when `model=<name>` is specified during discovery.
+
+**Location:** `<nmis_models>/Model-<name>.nmis`
+
+**Structure:**
+```perl
+{
+  'system' => {
+    'nodeModel' => 'MyNewModel',
+    'nodeModelComment' => 'Auto Generated Model by model_tool.pl',
+    'rrd' => { ... },
+    'sys' => { ... }
+  },
+  'systemHealth' => {
+    'sections' => 'addressTable,cdp,bgpPeer',
+    'rrd' => { ... },
+    'sys' => { ... }
+  },
+  '-common-' => {
+    'class' => {
+      'Cisco-cef' => { 'common-model' => 'Cisco-cef' },
+      'Cisco-cbqos' => { 'common-model' => 'Cisco-cbqos' }
+    }
+  }
+}
+```
+
+## Configuration Files
+
+### Model Schema
+
+**File:** `conf/Model-Schema.nmis` or `conf-default/Model-Schema.nmis`
+
+Defines valid model structure, keywords, and their relationships.
+
+**Structure:**
+```perl
+{
+  'reserved' => [ 'system', 'systemHealth', 'interface', ... ],
+  'keywords' => {
+    'oid' => {
+      'name' => 'oid',
+      'parents' => [ 'snmp', 'alert', 'threshold' ],
+      'locations' => [ 'system/sys/...', ... ],
+      'refs' => [ 'SCALAR' ],
+      'types' => [ 'string', 'dotted-decimal' ]
+    },
+    ...
+  }
+}
+```
+
+### MIB OID Mapping
+
+**File:** `<mib_root>/nmis_mibs.oid`
+
+Maps symbolic MIB names to numeric OIDs.
+
+**Format:**
+```
+"sysDescr" "1.3.6.1.2.1.1.1"
+"ifInOctets" "1.3.6.1.2.1.2.2.1.10"
+"cefFIBSummary" "1.3.6.1.4.1.9.9.492.1.2.1"
+```
+
+## Common Use Cases
+
+### Developing a New Model
+
+<CodeGroup>
+```bash 1. Discover Device
+model_tool.pl node=new-device debug=2 \
+  file=/tmp/new-device-discovery.txt
+```
+
+```bash 2. Generate Model
+model_tool.pl node=new-device model=NewDeviceModel
+```
+
+```bash 3. Validate Generated Model
+model_tool.pl check=true models_dir=models
+```
+
+```bash 4. Refine Model
+# Edit /usr/local/nmis9/models/Model-NewDeviceModel.nmis
+```
+
+```bash 5. Re-validate
+model_tool.pl check=true models_dir=models
+```
+</CodeGroup>
+
+### Troubleshooting Model Issues
+
+<CodeGroup>
+```bash 1. Check Model Syntax
+model_tool.pl check=true debug=2
+```
+
+```bash 2. Identify Schema Violations
+model_tool.pl check=true schema=true
+```
+
+```bash 3. Test Against Device
+model_tool.pl node=problem-device debug=3
+```
+
+```bash 4. Verify Graph Definitions
+model_tool.pl check=true | grep "missing file for graph"
+```
+</CodeGroup>
+
+### Creating Common Models
+
+<CodeGroup>
+```bash 1. Discover Common Features
+model_tool.pl node=device1 debug=2
+model_tool.pl node=device2 debug=2
+model_tool.pl node=device3 debug=2
+```
+
+```bash 2. Identify Shared MIBs
+# Review discovery output for common SNMP support
+```
+
+```bash 3. Create Common Model
+# Extract shared sections into Common-<name>.nmis
+```
+
+```bash 4. Generate with Exclusions
+model_tool.pl node=device1 model=SpecificModel \
+  common_exclude="Health|Environment"
+```
+</CodeGroup>
+
+### Maintaining Model Quality
+
+<CodeGroup>
+```bash Regular Validation
+#!/bin/bash
+# Daily model validation script
+cd /usr/local/nmis9
+model_tool.pl check=true errors=true > /tmp/model-check.log 2>&1
+
+if grep -q "ERROR" /tmp/model-check.log; then
+  echo "Model errors found - review required"
+  mail -s "NMIS Model Errors" admin@example.com < /tmp/model-check.log
+fi
+```
+
+```bash Schema Updates
+# After adding new models, regenerate schema
+model_tool.pl make_schema=true
+model_tool.pl check=true schema=true
+```
+</CodeGroup>
+
+## Error Types
+
+### MODEL ERROR
+
+Structural or syntax errors in model files.
+
+**Examples:**
+```
+MODEL ERROR: RRD variable ifInOctetsLongName found longer than 19
+MODEL ERROR: missing file for graph type custom_graph
+MODEL ERROR: Could not load Model-Broken.nmis
+MODEL ERROR: with Model OID ... invalid OID format
+```
+
+### SCHEMA ERROR
+
+Schema validation failures.
+
+**Examples:**
+```
+SCHEMA ERROR: Keyword custom_field incorrect path: Model-Custom.nmis system/sys/special
+SCHEMA ERROR: Keyword indexed incorrect parent snmp
+```
+
+## Exit Codes
+
+- **0**: Success
+- **1**: Error (missing node, invalid arguments)
+- **-1**: Invalid directory
+
+## Environment Variables
+
+None required. Uses NMIS configuration.
+
+## Limitations
+
+- Discovery requires active SNMP connectivity
+- Large SNMP tables may timeout (adjust `max_repetitions` in node config)
+- Schema validation requires up-to-date schema file
+- Discovery is limited to ~10,000 MIB tests per run
+- RRD variable names limited to 19 characters (RRDtool restriction)
+
+## Tips and Best Practices
+
+### Model Development
+
+1. **Always discover before creating**: Run discovery to understand device capabilities
+2. **Use common models**: Extract shared functionality into Common-* models
+3. **Validate early and often**: Check models after each significant change
+4. **Test with real devices**: Discovery against actual hardware reveals issues
+5. **Follow naming conventions**: Keep RRD variable names short and descriptive
+
+### Discovery Optimization
+
+1. **Start with basic discovery**: Use `debug=1` initially
+2. **Enable detailed output**: Use `debug=2` to see SNMP responses
+3. **Save discovery results**: Always use `file=` to preserve output
+4. **Use common_exclude wisely**: Exclude sections you know aren't needed
+
+### Validation Workflow
+
+1. **Local validation first**: Check models locally before deploying
+2. **Schema compliance**: Enable schema checking for strict validation
+3. **Test node loading**: Use `nodes=true` to verify all nodes load correctly
+4. **Review graph types**: Ensure all graph files exist
+
+## See Also
+
+- [nmis-cli](/api/nmis-cli) - System operations
+- [node_admin.pl](/api/node-admin) - Node management
+- NMIS Model Development Guide
+- NMIS SNMP Configuration
+- RRDtool Documentation

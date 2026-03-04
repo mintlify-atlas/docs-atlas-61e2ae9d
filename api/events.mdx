@@ -1,0 +1,738 @@
+---
+title: "NMISNG Events"
+description: "Event management system for NMIS"
+---
+
+## Overview
+
+The NMIS event system consists of two main components:
+
+- **NMISNG::Events** - High-level event management operations
+- **NMISNG::Event** - Individual event object operations
+
+Events track network issues like nodes down, interfaces down, threshold violations, and custom alerts.
+
+**Version:** 1.0.0 (Events), 9.6.5 (Event)
+
+**Location:** `lib/NMISNG/Events.pm` and `lib/NMISNG/Event.pm`
+
+## NMISNG::Events
+
+The Events manager provides high-level operations for event management.
+
+### Constructor
+
+```perl
+use NMISNG::Events;
+
+# Usually accessed via $nmisng->events()
+my $events = $nmisng->events();
+```
+
+### Event Operations
+
+#### eventAdd()
+
+Add a new event or update an existing stateless event.
+
+<ParamField path="node" type="NMISNG::Node" required>
+  Node object
+</ParamField>
+
+<ParamField path="event" type="string" required>
+  Event name (e.g., "Node Down", "Interface Down")
+</ParamField>
+
+<ParamField path="level" type="string" required>
+  Event level: Normal, Warning, Minor, Major, Critical, Fatal
+</ParamField>
+
+<ParamField path="element" type="string">
+  Event element (e.g., interface name)
+</ParamField>
+
+<ParamField path="details" type="string">
+  Event details/description
+</ParamField>
+
+<ParamField path="stateless" type="boolean" default="0">
+  Whether event is stateless (resets after dampening time)
+</ParamField>
+
+<ParamField path="context" type="hash">
+  Additional context information
+</ParamField>
+
+```perl
+my $error = $nmisng->events->eventAdd(
+    node => $node,
+    event => "Interface Down",
+    level => "Major",
+    element => "GigabitEthernet0/0",
+    details => "Interface operationally down for 5 minutes"
+);
+
+if ($error) {
+    print "Failed to add event: $error\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+#### eventExist()
+
+Check if an event exists and is active.
+
+<ParamField path="node" type="NMISNG::Node" required>
+  Node object
+</ParamField>
+
+<ParamField path="event" type="string" required>
+  Event name
+</ParamField>
+
+<ParamField path="element" type="string">
+  Event element (optional)
+</ParamField>
+
+```perl
+if ($nmisng->events->eventExist($node, "Node Down")) {
+    print "Node is down\n";
+}
+
+if ($nmisng->events->eventExist($node, "Interface Down", "eth0")) {
+    print "Interface eth0 is down\n";
+}
+```
+
+<ResponseField name="exists" type="boolean">
+  Returns 1 if event exists and is active, 0 otherwise
+</ResponseField>
+
+<Note>
+  Only considers events that are both active (active=1) and non-historic (historic=0).
+</Note>
+
+#### eventLoad()
+
+Load detailed information for an event.
+
+<ParamField path="node_uuid" type="string" required>
+  Node UUID
+</ParamField>
+
+<ParamField path="event" type="string" required>
+  Event name
+</ParamField>
+
+<ParamField path="element" type="string">
+  Event element
+</ParamField>
+
+<ParamField path="active" type="boolean">
+  Filter by active status (0 or 1)
+</ParamField>
+
+<ParamField path="historic" type="boolean" default="0">
+  Filter by historic status
+</ParamField>
+
+```perl
+my ($error, $event) = $nmisng->events->eventLoad(
+    node_uuid => $node->uuid,
+    event => "Node Down",
+    element => ""
+);
+
+if (!$error && $event) {
+    print "Event level: " . $event->level . "\n";
+    print "Started: " . localtime($event->startdate) . "\n";
+    print "Details: " . $event->details . "\n";
+}
+```
+
+<ResponseField name="result" type="tuple">
+  Returns (error, event_object)
+</ResponseField>
+
+#### eventUpdate()
+
+Update an existing event or create if missing.
+
+<ParamField path="event" type="hash" required>
+  Event data hash
+</ParamField>
+
+<ParamField path="create_if_missing" type="boolean" default="0">
+  Create event if it doesn't exist
+</ParamField>
+
+```perl
+my $error = $nmisng->events->eventUpdate(
+    event => {
+        node_uuid => $node->uuid,
+        event => "Node Down",
+        element => "",
+        details => "Updated: Node still not responding",
+        escalate => 1
+    }
+);
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+#### eventDelete()
+
+Delete an event.
+
+<ParamField path="event" type="hash" required>
+  Event identification hash
+</ParamField>
+
+```perl
+my $error = $nmisng->events->eventDelete(
+    event => {
+        node_uuid => $node->uuid,
+        event => "Node Down",
+        element => ""
+    }
+);
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+<Note>
+  If `keep_event_history` is enabled, marks event as historic instead of deleting.
+</Note>
+
+### Event Queries
+
+#### get_events_model()
+
+Query events with filtering.
+
+<ParamField path="filter" type="hash">
+  Filter criteria
+</ParamField>
+
+<ParamField path="query" type="hash">
+  Direct MongoDB query (overrides filter)
+</ParamField>
+
+<ParamField path="sort" type="hash">
+  Sort criteria
+</ParamField>
+
+<ParamField path="limit" type="integer">
+  Maximum records to return
+</ParamField>
+
+<ParamField path="skip" type="integer">
+  Records to skip (pagination)
+</ParamField>
+
+```perl
+# Get all active events
+my $events_model = $nmisng->events->get_events_model(
+    filter => {
+        historic => 0,
+        active => 1
+    },
+    sort => {startdate => -1}
+);
+
+if (my $error = $events_model->error) {
+    die "Failed: $error";
+}
+
+print "Active events: " . $events_model->count . "\n";
+foreach my $event (@{$events_model->data}) {
+    print "$event->{node_name}: $event->{event}";
+    print " ($event->{element})" if $event->{element};
+    print " - $event->{level}\n";
+}
+```
+
+<ResponseField name="model" type="NMISNG::ModelData">
+  ModelData object with event records
+</ResponseField>
+
+**Common Filter Fields:**
+
+- `node_uuid` (string) - Node UUID
+- `event` (string) - Event name
+- `element` (string) - Event element
+- `level` (string) - Event level
+- `active` (0/1) - Active status
+- `historic` (0/1) - Historic status
+- `stateless` (0/1) - Stateless event
+- `ack` (0/1) - Acknowledged status
+- `escalate` (integer) - Escalation level
+
+### Event Logging
+
+#### logEvent()
+
+Write event to event log file.
+
+<ParamField path="node_name" type="string" required>
+  Node name
+</ParamField>
+
+<ParamField path="event" type="string" required>
+  Event name
+</ParamField>
+
+<ParamField path="level" type="string" required>
+  Event level
+</ParamField>
+
+<ParamField path="element" type="string">
+  Event element
+</ParamField>
+
+<ParamField path="details" type="string">
+  Event details
+</ParamField>
+
+```perl
+my $error = $nmisng->events->logEvent(
+    node_name => $node->name,
+    event => "Node Up",
+    level => "Normal",
+    element => "",
+    details => "Node responding after 10 minutes down"
+);
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+### Utility Methods
+
+#### cleanNodeEvents()
+
+Remove all active events for a node.
+
+<ParamField path="node" type="NMISNG::Node" required>
+  Node object
+</ParamField>
+
+<ParamField path="caller" type="string">
+  Caller identifier for logging
+</ParamField>
+
+```perl
+my $error = $nmisng->events->cleanNodeEvents($node, "admin_cleanup");
+if ($error) {
+    print "Failed: $error\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+<Note>
+  Marks all events as inactive and historic. Logs closure if event had logging enabled.
+</Note>
+
+## NMISNG::Event Object
+
+The Event object represents a single event instance.
+
+### Constructor
+
+#### event()
+
+Create event object (usually via node->event() or events->event()).
+
+```perl
+my $event = $node->event(
+    event => "Interface Down",
+    element => "GigabitEthernet0/0",
+    level => "Major",
+    details => "No response from interface"
+);
+```
+
+### Event Properties
+
+#### Core Properties
+
+All properties have getter/setter methods:
+
+```perl
+# Get properties
+my $event_name = $event->event();
+my $level = $event->level();
+my $element = $event->element();
+my $details = $event->details();
+my $node_uuid = $event->node_uuid();
+my $node_name = $event->node_name();
+
+# Set properties
+$event->level("Critical");
+$event->details("Interface down for 30 minutes");
+$event->ack(1);
+$event->user("admin");
+```
+
+**Available Properties:**
+
+- `event` (string) - Event name
+- `element` (string) - Event element
+- `level` (string) - Event level
+- `details` (string) - Event details
+- `node_uuid` (string) - Node UUID
+- `node_name` (string) - Node name
+- `cluster_id` (string) - Cluster ID
+- `active` (0/1) - Active status
+- `historic` (0/1) - Historic status
+- `stateless` (0/1) - Stateless flag
+- `ack` (0/1) - Acknowledged
+- `user` (string) - User who acknowledged
+- `escalate` (integer) - Escalation level (-1 = not escalated)
+- `notify` (string) - Notification status
+- `startdate` (integer) - Start timestamp
+- `lastupdate` (integer) - Last update timestamp
+- `context` (hash) - Additional context
+- `inventory_id` (ObjectId) - Related inventory ID
+
+### Event Operations
+
+#### save()
+
+Save event to database.
+
+<ParamField path="update" type="boolean" default="0">
+  Set to 1 when just updating (skips eventAdd logic)
+</ParamField>
+
+```perl
+my $error = $event->save();
+if ($error) {
+    print "Failed to save event: $error\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+#### load()
+
+Load event from database.
+
+<ParamField path="force" type="boolean" default="0">
+  Force reload even if already loaded
+</ParamField>
+
+<ParamField path="only_take_missing" type="boolean" default="0">
+  Only populate fields that don't already have values
+</ParamField>
+
+```perl
+my $error = $event->load();
+if ($error) {
+    print "Failed to load: $error\n";
+} elsif ($event->exists) {
+    print "Event found: " . $event->level . "\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+#### delete()
+
+Delete event or mark as historic.
+
+```perl
+my $error = $event->delete();
+if ($error) {
+    print "Failed to delete: $error\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+<Note>
+  If `keep_event_history` is enabled, marks as historic with expire_at. Otherwise permanently deletes.
+</Note>
+
+#### acknowledge()
+
+Acknowledge or un-acknowledge an event.
+
+<ParamField path="ack" type="boolean" required>
+  Acknowledge (1) or un-acknowledge (0)
+</ParamField>
+
+<ParamField path="user" type="string" required>
+  Username performing acknowledgment
+</ParamField>
+
+```perl
+my $error = $event->acknowledge(
+    ack => 1,
+    user => "admin"
+);
+
+if ($error) {
+    print "Failed to acknowledge: $error\n";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+<Note>
+  Only active (non-historic) events can be acknowledged. TRAP events are deleted when acknowledged.
+</Note>
+
+#### check()
+
+Check if event should be closed (thing came back up).
+
+<ParamField path="sys" type="NMISNG::Sys" required>
+  Sys object for the node
+</ParamField>
+
+<ParamField path="details" type="string">
+  Override event details
+</ParamField>
+
+<ParamField path="level" type="string">
+  Override event level
+</ParamField>
+
+<ParamField path="upevent" type="string">
+  Override up event name (otherwise heuristic is used)
+</ParamField>
+
+<ParamField path="value" type="number">
+  Current value (for threshold events)
+</ParamField>
+
+<ParamField path="reset" type="number">
+  Reset value (for threshold events)
+</ParamField>
+
+```perl
+# Check if node is back up
+my $event = $node->event(
+    event => "Node Down",
+    element => ""
+);
+
+$event->check(sys => $S);
+# If event exists and node is up, creates "Node Up" event
+```
+
+<Note>
+  Automatically converts down events to up events (e.g., "Node Down" → "Node Up", "Interface Down" → "Interface Up"). Includes dampening for threshold events.
+</Note>
+
+### Event Status Methods
+
+#### exists()
+
+Check if event exists in database.
+
+```perl
+if ($event->exists) {
+    print "Event found in database\n";
+}
+```
+
+<ResponseField name="exists" type="boolean">
+  Returns 1 if exists, 0 otherwise
+</ResponseField>
+
+<Note>
+  Ignores active status - finds event whether active or inactive.
+</Note>
+
+#### is_new()
+
+Check if event is new (not yet saved).
+
+```perl
+if ($event->is_new) {
+    print "Event not yet saved\n";
+}
+```
+
+<ResponseField name="is_new" type="boolean">
+  Returns 1 if new, 0 if exists in database
+</ResponseField>
+
+#### is_alert()
+
+Check if event is a custom alert.
+
+```perl
+if ($event->is_alert) {
+    print "This is a custom alert\n";
+}
+```
+
+<ResponseField name="is_alert" type="boolean">
+  Returns 1 if event name contains "Alert:", 0 otherwise
+</ResponseField>
+
+#### is_proactive()
+
+Check if event is a proactive/threshold event.
+
+```perl
+if ($event->is_proactive) {
+    print "This is a threshold violation\n";
+}
+```
+
+<ResponseField name="is_proactive" type="boolean">
+  Returns 1 if event name contains "Proactive", 0 otherwise
+</ResponseField>
+
+### Logging Methods
+
+#### log()
+
+Log event to event log file.
+
+<ParamField path="node_name" type="string">
+  Override node name
+</ParamField>
+
+<ParamField path="event" type="string">
+  Override event name
+</ParamField>
+
+<ParamField path="level" type="string">
+  Override level
+</ParamField>
+
+<ParamField path="element" type="string">
+  Override element
+</ParamField>
+
+<ParamField path="details" type="string">
+  Override details
+</ParamField>
+
+```perl
+$event->log(); # Use event's own properties
+
+# Or override specific fields
+$event->log(
+    details => "Custom log message",
+    level => "Warning"
+);
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+#### getLogLevel()
+
+Get event log level from model configuration.
+
+<ParamField path="sys" type="NMISNG::Sys" required>
+  Sys object
+</ParamField>
+
+<ParamField path="event" type="string">
+  Event name (uses event's own if not provided)
+</ParamField>
+
+<ParamField path="level" type="string">
+  Current level (uses event's own if not provided)
+</ParamField>
+
+```perl
+my ($level, $log, $syslog) = $event->getLogLevel(sys => $S);
+
+print "Level: $level\n";
+print "Log: $log\n";     # "true" or "false"
+print "Syslog: $syslog\n"; # "true" or "false"
+```
+
+<ResponseField name="result" type="tuple">
+  Returns (level, log_enabled, syslog_enabled)
+</ResponseField>
+
+## Event Levels
+
+NMIS uses the following event levels:
+
+- **Normal** - Normal operation, used for "up" events
+- **Warning** - Warning condition
+- **Minor** - Minor issue
+- **Major** - Major issue (most down events)
+- **Critical** - Critical issue
+- **Fatal** - Fatal/catastrophic issue
+
+## Common Event Names
+
+### Node Events
+- `Node Down` / `Node Up`
+- `SNMP Down`
+- `WMI Down`
+- `Node Polling Failover`
+- `Backup Host Down`
+
+### Interface Events
+- `Interface Down` / `Interface Up`
+- `High Input Utilization`
+- `High Output Utilization`
+- `Input Errors`
+- `Output Errors`
+
+### Threshold Events
+- `Proactive Disk Space` (and variations)
+- `Proactive CPU`
+- `Proactive Memory`
+- Custom proactive events
+
+### Custom Events
+- `Alert: <custom name>`
+- `TRAP`
+
+## Configuration
+
+Event behavior is controlled by:
+
+1. **Events.nmis** - Event configuration table
+   - Controls logging, notification, status inclusion per event
+   - Located in `conf/Events.nmis`
+
+2. **Model files** - Event levels and policies
+   - Per node role/type event levels
+   - Located in `models/` directory
+
+3. **Configuration settings**
+   - `keep_event_history` - Keep events historic vs delete
+   - `purge_event_after` - Time before historic events expire
+   - `stateless_event_dampening` - Stateless event reset time (default 900s)
+   - `syslog_events` - Enable syslog logging
+   - `events_strip_non_ascii_characters` - Strip non-ASCII from logs
+
+## See Also
+
+- [NMISNG](/api/nmisng) - Core NMISNG library
+- [NMISNG::Node](/api/node) - Node operations
+- [NMISNG::Notify](/api/notify) - Notification system

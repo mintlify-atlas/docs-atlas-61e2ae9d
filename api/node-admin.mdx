@@ -1,0 +1,886 @@
+---
+title: node_admin.pl
+description: Command-line tool for NMIS node administration and configuration
+---
+
+## Overview
+
+`node_admin.pl` is the command-line tool for managing NMIS nodes - creating, updating, deleting, importing, and exporting node configurations.
+
+**Location**: `~/admin/node_admin.pl`
+
+**Version**: 9.5.1
+
+## Command-Line Options
+
+<ParamField path="--debug" type="integer" default="0">
+  Set debugging level (0-9).
+</ParamField>
+
+<ParamField path="--help" type="flag">
+  Display help information and exit.
+</ParamField>
+
+<ParamField path="--quiet" type="flag">
+  Suppress non-essential output.
+</ParamField>
+
+<ParamField path="--skip_ha_warnings" type="flag">
+  Suppress warnings when server role is not Standalone.
+</ParamField>
+
+<ParamField path="--usage" type="flag">
+  Display usage information and exit.
+</ParamField>
+
+<ParamField path="--version" type="flag">
+  Display version information and exit.
+</ParamField>
+
+## Server Role Restrictions
+
+<Warning>
+Most operations are **restricted on POLLER** servers. Only `dump`, `list`, `restore`, and `show` actions are available on poller nodes.
+</Warning>
+
+The tool displays a warning when run on non-Standalone servers (PRIMARY/POLLER). Use `skip_ha_warnings=1` to suppress.
+
+## Node Management Operations
+
+### create
+
+Create a new node from a JSON definition file.
+
+<CodeGroup>
+```bash From File
+node_admin.pl act=create file=/path/to/node.json
+```
+
+```bash For Remote Poller
+node_admin.pl act=create file=/path/to/node.json server=poller1
+```
+
+```bash Scheduled Creation
+node_admin.pl act=create file=/path/to/node.json \
+  schedule=true priority=1 verbosity=info
+```
+</CodeGroup>
+
+<ParamField path="file" type="string" required>
+  Path to JSON file containing node definition.
+</ParamField>
+
+<ParamField path="server" type="string">
+  Target server name or cluster_id for remote poller.
+</ParamField>
+
+<ParamField path="schedule" type="boolean" default="false">
+  Schedule the operation instead of executing immediately.
+</ParamField>
+
+<ParamField path="priority" type="number" default="0">
+  Job priority (0-1) when scheduled.
+</ParamField>
+
+<ParamField path="verbosity" type="string">
+  Logging level: `debug`, `info`, `warn`, `error`, or `fatal`.
+</ParamField>
+
+### update
+
+Update an existing node from a JSON file. If no UUID is present, creates a new node.
+
+<CodeGroup>
+```bash Update Node
+node_admin.pl act=update file=/path/to/node.json
+```
+
+```bash Update Remote Node
+node_admin.pl act=update file=/path/to/node.json server=poller1
+```
+</CodeGroup>
+
+<ParamField path="file" type="string" required>
+  Path to JSON file containing node configuration.
+</ParamField>
+
+<Note>
+If a property is not set in the file, it will be removed from the node. Use `act=set` to update only specific properties.
+</Note>
+
+### delete
+
+Delete one or more nodes.
+
+<CodeGroup>
+```bash Delete by Name
+node_admin.pl act=delete node=router1 confirm=YES
+```
+
+```bash Delete Multiple
+node_admin.pl act=delete node=router1,router2,router3 confirm=YES
+```
+
+```bash Delete by Group
+node_admin.pl act=delete group=test_nodes confirm=YES
+```
+
+```bash Delete by UUID
+node_admin.pl act=delete uuid=abc-123-def confirm=YES
+```
+
+```bash Delete Without RRD Data
+node_admin.pl act=delete node=router1 deletedata=false confirm=YES
+```
+
+```bash Delete on Remote
+node_admin.pl act=delete node=router1 server=poller1 confirm=YES
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name(s) - comma-separated for multiple.
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID(s) - comma-separated for multiple.
+</ParamField>
+
+<ParamField path="group" type="string">
+  Node group(s) - comma-separated for multiple.
+</ParamField>
+
+<ParamField path="confirm" type="string" required>
+  Must be `YES` (uppercase) to confirm deletion.
+</ParamField>
+
+<ParamField path="deletedata" type="boolean" default="true">
+  Also delete RRD files for the node.
+</ParamField>
+
+<Warning>
+Deletion is permanent and cannot be undone. Always ensure you have backups before deleting nodes.
+</Warning>
+
+### set
+
+Update specific properties for one or more nodes.
+
+<CodeGroup>
+```bash Set Single Property
+node_admin.pl act=set node=router1 entry.configuration.collect=true
+```
+
+```bash Set Multiple Properties
+node_admin.pl act=set node=router1 \
+  entry.configuration.host=192.168.1.1 \
+  entry.configuration.community=public \
+  entry.configuration.port=161
+```
+
+```bash Set for Multiple Nodes
+node_admin.pl act=set node=router1,router2,router3 \
+  entry.configuration.group=core
+```
+
+```bash Set by Group
+node_admin.pl act=set group=test_nodes \
+  entry.configuration.collect=false
+```
+
+```bash Set Activation
+node_admin.pl act=set node=router1 entry.activated.NMIS=true
+```
+
+```bash Set Overrides
+node_admin.pl act=set node=router1 \
+  entry.overrides.model=CiscoRouter
+```
+
+```bash Remote Set
+node_admin.pl act=set node=router1 server=poller1 \
+  entry.configuration.collect=true
+```
+
+```bash Scheduled Set
+node_admin.pl act=set node=router1 \
+  entry.configuration.group=maintenance \
+  schedule=true time="2024-12-15 22:00"
+```
+</CodeGroup>
+
+<ParamField path="entry.*" type="varies" required>
+  Properties to set. Format: `entry.<section>.<property>=<value>`
+  
+  Common sections:
+  - `entry.configuration.*` - Node configuration
+  - `entry.overrides.*` - Node overrides
+  - `entry.activated.*` - Activation status
+  - `entry.addresses.*` - IP addresses (array)
+  - `entry.aliases.*` - Node aliases (array)
+  - `entry.comments.*` - Comments (array)
+  - `entry.unknown.*` - Custom properties
+</ParamField>
+
+<Note>
+Use `entry.configuration.active=<true|false>` which is translated to `entry.activated.NMIS` for backwards compatibility.
+</Note>
+
+### unset
+
+Remove specific properties from one or more nodes.
+
+<CodeGroup>
+```bash Unset Property
+node_admin.pl act=unset node=router1 entry.configuration.community=
+```
+
+```bash Unset Multiple
+node_admin.pl act=unset node=router1 \
+  entry.overrides.model= \
+  entry.overrides.port=
+```
+
+```bash Unset by Group
+node_admin.pl act=unset group=test_nodes entry.configuration.notes=
+```
+</CodeGroup>
+
+<Warning>
+Cannot unset `entry.name` or `entry.cluster_id` - these are required properties.
+</Warning>
+
+### rename
+
+Rename a node.
+
+<CodeGroup>
+```bash Rename by Name
+node_admin.pl act=rename old=router1 new=core-router1
+```
+
+```bash Rename by UUID
+node_admin.pl act=rename uuid=abc-123-def new=core-router1
+```
+
+```bash Rename and Update Properties
+node_admin.pl act=rename old=router1 new=core-router1 \
+  entry.configuration.group=core
+```
+</CodeGroup>
+
+<ParamField path="old" type="string">
+  Current node name (use `old` or `uuid`).
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID (use `old` or `uuid`).
+</ParamField>
+
+<ParamField path="new" type="string" required>
+  New node name.
+</ParamField>
+
+## Data Import/Export
+
+### export
+
+Export node configurations to a file.
+
+<CodeGroup>
+```bash Export Single Node (JSON)
+node_admin.pl act=export node=router1 file=/tmp/router1.json
+```
+
+```bash Export to STDOUT
+node_admin.pl act=export node=router1 file=-
+```
+
+```bash Export Multiple Nodes
+node_admin.pl act=export group=core file=/tmp/core-nodes.json
+```
+
+```bash Export All Nodes
+node_admin.pl act=export file=/tmp/all-nodes.json
+```
+
+```bash Export NMIS8 Format
+node_admin.pl act=export format=nodes file=/tmp/Nodes.nmis
+```
+
+```bash Export with IDs
+node_admin.pl act=export node=router1 file=/tmp/router1.json keep_ids=true
+```
+
+```bash Allow Overwrite
+node_admin.pl act=export node=router1 file=/tmp/router1.json overwrite=true
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name to export.
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID to export.
+</ParamField>
+
+<ParamField path="group" type="string">
+  Export all nodes in group.
+</ParamField>
+
+<ParamField path="file" type="string">
+  Output file path. Use `-` for STDOUT. If omitted, outputs to STDOUT.
+</ParamField>
+
+<ParamField path="format" type="string">
+  Export format: `nodes` for NMIS8 legacy format (default is NMIS9 JSON).
+</ParamField>
+
+<ParamField path="keep_ids" type="boolean" default="false">
+  Include `uuid` and `cluster_id` in export (normally removed).
+</ParamField>
+
+<ParamField path="overwrite" type="boolean" default="false">
+  Overwrite existing file.
+</ParamField>
+
+### import
+
+Import node configurations from a JSON file.
+
+<CodeGroup>
+```bash Import Single Node
+node_admin.pl act=import file=/path/to/node.json
+```
+
+```bash Import Multiple Nodes
+node_admin.pl act=import file=/path/to/nodes-array.json
+```
+</CodeGroup>
+
+<ParamField path="file" type="string" required>
+  Path to JSON file (single node object or array of nodes).
+</ParamField>
+
+<Note>
+Import will create new nodes or update existing ones based on UUID. If a node with the same name exists but no UUID is provided, import will fail.
+</Note>
+
+### import_bulk
+
+Bulk import from NMIS8 format files.
+
+<CodeGroup>
+```bash Import NMIS8 Nodes File
+node_admin.pl act=import_bulk nodes=/path/to/Nodes.nmis
+```
+
+```bash Import NMIS9 Format
+node_admin.pl act=import_bulk nodes=/path/to/nodes.json nmis9_format=true
+```
+
+```bash Import Node Overrides
+node_admin.pl act=import_bulk nodeconf=/path/to/nodeconf/
+```
+
+```bash Batch Import with Delays
+node_admin.pl act=import_bulk nodes=/path/to/Nodes.nmis \
+  bulk_number=100 delay=60
+```
+</CodeGroup>
+
+<ParamField path="nodes" type="string">
+  Path to nodes file (NMIS8 format or JSON array).
+</ParamField>
+
+<ParamField path="nodeconf" type="string">
+  Path to directory containing node override JSON files.
+</ParamField>
+
+<ParamField path="nmis9_format" type="boolean" default="false">
+  Nodes file is in NMIS9 JSON format.
+</ParamField>
+
+<ParamField path="bulk_number" type="integer">
+  Number of nodes to process before pausing.
+</ParamField>
+
+<ParamField path="delay" type="integer" default="300">
+  Seconds to pause after processing `bulk_number` nodes.
+</ParamField>
+
+### dump
+
+Create a complete backup dump of a node (config + data).
+
+<CodeGroup>
+```bash Basic Dump
+node_admin.pl act=dump node=router1 file=/backup/router1-dump.json
+```
+
+```bash Dump by UUID
+node_admin.pl act=dump uuid=abc-123-def file=/backup/node-dump.json
+```
+
+```bash Everything Dump
+node_admin.pl act=dump node=router1 file=/backup/router1-full.json \
+  everything=true
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="file" type="string" required>
+  Path to dump file.
+</ParamField>
+
+<ParamField path="everything" type="boolean" default="false">
+  Include all historic events, unlimited opstatus data, and RRD files.
+  
+  **Default limits:**
+  - Historic events: excluded
+  - Opstatus records: 1000 most recent
+  - RRD data: excluded
+</ParamField>
+
+### restore
+
+Restore a node from a dump file.
+
+<CodeGroup>
+```bash Basic Restore
+node_admin.pl act=restore file=/backup/router1-dump.json
+```
+
+```bash Localise IDs
+node_admin.pl act=restore file=/backup/router1-dump.json localise_ids=true
+```
+</CodeGroup>
+
+<ParamField path="file" type="string" required>
+  Path to dump file created by `act=dump`.
+</ParamField>
+
+<ParamField path="localise_ids" type="boolean" default="false">
+  Rewrite `cluster_id` to match local NMIS installation.
+</ParamField>
+
+## Query Operations
+
+### show
+
+Display node properties.
+
+<CodeGroup>
+```bash Show Configuration
+node_admin.pl act=show node=router1
+```
+
+```bash Show with Quotes
+node_admin.pl act=show node=router1 quoted=true
+```
+
+```bash Show Interfaces
+node_admin.pl act=show node=router1 interfaces=true
+```
+
+```bash Show All Inventory
+node_admin.pl act=show node=router1 inventory=true
+```
+
+```bash Show Catchall Only
+node_admin.pl act=show node=router1 catchall=true
+```
+
+```bash Show by UUID
+node_admin.pl act=show uuid=abc-123-def
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="quoted" type="boolean" default="false">
+  Add double-quotes around values with special characters.
+</ParamField>
+
+<ParamField path="interfaces" type="boolean" default="false">
+  Display interface information.
+</ParamField>
+
+<ParamField path="inventory" type="boolean" default="false">
+  Display all inventory data.
+</ParamField>
+
+<ParamField path="catchall" type="boolean" default="false">
+  Display only catchall inventory data.
+</ParamField>
+
+**Output Format:**
+```
+entry.configuration.host=192.168.1.1
+entry.configuration.community=public
+entry.configuration.group=core
+entry.activated.NMIS=true
+```
+
+### list (or list_uuid)
+
+List nodes in the system.
+
+<CodeGroup>
+```bash List All Nodes
+node_admin.pl act=list
+```
+
+```bash List with UUIDs
+node_admin.pl act=list_uuid
+```
+
+```bash List Specific Node
+node_admin.pl act=list node=router1
+```
+
+```bash List by Group
+node_admin.pl act=list group=core
+```
+
+```bash List by UUID
+node_admin.pl act=list uuid=abc-123-def
+```
+
+```bash List with Details
+node_admin.pl act=list wantgroup=true wantpoller=true wantstatus=true
+```
+
+```bash List to File (JSON)
+node_admin.pl act=list format=json file=/tmp/nodes.json
+```
+
+```bash List to File (Overwrite)
+node_admin.pl act=list file=/tmp/nodes.txt overwrite=true
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Filter by node name(s) - comma-separated.
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Filter by UUID(s) - comma-separated.
+</ParamField>
+
+<ParamField path="group" type="string">
+  Filter by group(s) - comma-separated.
+</ParamField>
+
+<ParamField path="wantuuid" type="boolean" default="false">
+  Include UUID in output.
+</ParamField>
+
+<ParamField path="wantgroup" type="boolean" default="false">
+  Include group in output.
+</ParamField>
+
+<ParamField path="wantpoller" type="boolean" default="false">
+  Include poller/cluster_id in output.
+</ParamField>
+
+<ParamField path="wantstatus" type="boolean" default="false">
+  Include active/collect status.
+</ParamField>
+
+<ParamField path="format" type="string">
+  Output format: `json` (default is text table).
+</ParamField>
+
+<ParamField path="file" type="string">
+  Write output to file (use `-` for STDOUT).
+</ParamField>
+
+<ParamField path="overwrite" type="boolean" default="false">
+  Overwrite existing file.
+</ParamField>
+
+## Template Operations
+
+### mktemplate
+
+Generate a blank node template.
+
+<CodeGroup>
+```bash Basic Template
+node_admin.pl act=mktemplate
+```
+
+```bash With Placeholders
+node_admin.pl act=mktemplate placeholder=true
+```
+</CodeGroup>
+
+<ParamField path="placeholder" type="boolean" default="false">
+  Use `__REPLACE_XX__` placeholders instead of empty values.
+</ParamField>
+
+**Output Example:**
+```json
+{
+  "name": "__REPLACE_NAME__",
+  "configuration": {
+    "host": "__REPLACE_HOST__",
+    "group": "__REPLACE_GROUP__",
+    "community": "public",
+    "active": true,
+    "collect": true
+  }
+}
+```
+
+## Maintenance Operations
+
+### clean-node-events
+
+Clean up events for a specific node.
+
+<CodeGroup>
+```bash By Name
+node_admin.pl act=clean-node-events node=router1
+```
+
+```bash By UUID
+node_admin.pl act=clean-node-events uuid=abc-123-def
+```
+</CodeGroup>
+
+### move-nmis8-rrd-files
+
+Migrate RRD files from NMIS8 structure to NMIS9.
+
+<CodeGroup>
+```bash Single Node
+node_admin.pl act=move-nmis8-rrd-files node=router1
+```
+
+```bash All Nodes
+node_admin.pl act=move-nmis8-rrd-files node=ALL
+```
+
+```bash Remove Old Files
+node_admin.pl act=move-nmis8-rrd-files node=router1 remove_old=true
+```
+
+```bash Force Move
+node_admin.pl act=move-nmis8-rrd-files node=router1 force=true
+```
+</CodeGroup>
+
+<ParamField path="node" type="string" required>
+  Node name or `ALL` for all nodes.
+</ParamField>
+
+<ParamField path="remove_old" type="boolean" default="false">
+  Delete old RRD files after successful move.
+</ParamField>
+
+<ParamField path="force" type="boolean" default="false">
+  Force move even if files exist at destination.
+</ParamField>
+
+### validate-node-inventory
+
+Validate and optionally fix node inventory data.
+
+<CodeGroup>
+```bash Dry Run
+node_admin.pl act=validate-node-inventory dryrun=true
+```
+
+```bash Validate Specific Concept
+node_admin.pl act=validate-node-inventory concept=interface
+```
+
+```bash Make Historic
+node_admin.pl act=validate-node-inventory make_historic=true
+```
+</CodeGroup>
+
+<ParamField path="concept" type="string">
+  Validate specific inventory concept (e.g., `interface`, `device`).
+</ParamField>
+
+<ParamField path="dryrun" type="boolean" default="false">
+  Show what would be changed without making changes.
+</ParamField>
+
+<ParamField path="make_historic" type="boolean" default="false">
+  Mark invalid inventory as historic.
+</ParamField>
+
+## JSON Output Format
+
+### Node Export Structure (NMIS9)
+
+```json
+{
+  "name": "router1",
+  "cluster_id": "nmis-primary",
+  "uuid": "abc-123-def-456-789",
+  "configuration": {
+    "host": "192.168.1.1",
+    "group": "core",
+    "community": "public",
+    "version": "snmpv2c",
+    "port": 161,
+    "active": true,
+    "collect": true,
+    "model": "automatic",
+    "roleType": "core",
+    "netType": "wan",
+    "polling_policy": "default"
+  },
+  "activated": {
+    "NMIS": true
+  },
+  "overrides": {
+    "model": "CiscoRouter"
+  },
+  "addresses": {
+    "192.168.1.1": {
+      "interface": "Loopback0",
+      "description": "Management"
+    }
+  },
+  "aliases": [
+    "core-rtr-1",
+    "primary-gateway"
+  ],
+  "comments": [
+    ["2024-12-01", "admin", "Initial configuration"],
+    ["2024-12-15", "admin", "Updated SNMP community"]
+  ]
+}
+```
+
+### List Output (JSON)
+
+```json
+[
+  {
+    "name": "router1",
+    "uuid": "abc-123-def",
+    "cluster_id": "local",
+    "group": "core",
+    "active": "Yes",
+    "collect": "Yes"
+  },
+  {
+    "name": "switch1",
+    "uuid": "def-456-ghi",
+    "cluster_id": "local",
+    "group": "access",
+    "active": "Yes",
+    "collect": "No"
+  }
+]
+```
+
+## Exit Codes
+
+- **0**: Success
+- **1**: Error or no matching nodes found
+- **2**: Help displayed
+
+## Examples
+
+### Complete Node Lifecycle
+
+<CodeGroup>
+```bash 1. Create Template
+node_admin.pl act=mktemplate placeholder=true > /tmp/new-node.json
+# Edit /tmp/new-node.json with actual values
+```
+
+```bash 2. Create Node
+node_admin.pl act=create file=/tmp/new-node.json
+```
+
+```bash 3. Verify
+node_admin.pl act=show node=new-node
+```
+
+```bash 4. Update Property
+node_admin.pl act=set node=new-node \
+  entry.configuration.collect=true
+```
+
+```bash 5. Export Backup
+node_admin.pl act=export node=new-node \
+  file=/backup/new-node-$(date +%Y%m%d).json
+```
+
+```bash 6. Delete (if needed)
+node_admin.pl act=delete node=new-node confirm=YES
+```
+</CodeGroup>
+
+### Bulk Operations
+
+<CodeGroup>
+```bash 1. Export All Nodes
+node_admin.pl act=export file=/backup/all-nodes.json
+```
+
+```bash 2. Change Group for Multiple
+node_admin.pl act=set node=router1,router2,router3 \
+  entry.configuration.group=production
+```
+
+```bash 3. Disable Collection for Group
+node_admin.pl act=set group=test \
+  entry.configuration.collect=false
+```
+
+```bash 4. List Production Nodes
+node_admin.pl act=list group=production wantuuid=true \
+  wantstatus=true format=json file=/tmp/prod-nodes.json
+```
+</CodeGroup>
+
+### Migration Scenario
+
+<CodeGroup>
+```bash 1. Export from NMIS8
+node_admin.pl act=export format=nodes file=/tmp/nmis8-nodes.nmis
+```
+
+```bash 2. Import to NMIS9
+node_admin.pl act=import_bulk nodes=/tmp/nmis8-nodes.nmis
+```
+
+```bash 3. Migrate RRD Files
+node_admin.pl act=move-nmis8-rrd-files node=ALL remove_old=false
+```
+
+```bash 4. Validate
+node_admin.pl act=validate-node-inventory
+```
+</CodeGroup>
+
+## See Also
+
+- [nmis-cli](/api/nmis-cli) - System-level operations
+- [model_tool.pl](/api/model-tool) - Model development
+- NMIS Node Configuration Guide
+- NMIS Data Model Documentation

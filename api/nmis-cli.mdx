@@ -1,0 +1,778 @@
+---
+title: nmis-cli
+description: NMIS command-line interface for system administration and operations
+---
+
+## Overview
+
+`nmis-cli` is the main command-line tool for performing NMIS system administration tasks including job scheduling, outage management, database operations, and system maintenance.
+
+**Location**: `~/bin/nmis-cli`
+
+**Version**: 9.6.5
+
+## Command-Line Options
+
+<ParamField path="--debug" type="integer" default="0">
+  Set debugging level (0-9). Higher values produce more verbose output.
+</ParamField>
+
+<ParamField path="--help" type="flag">
+  Display detailed help information and exit.
+</ParamField>
+
+<ParamField path="--quiet" type="flag">
+  Suppress non-essential output messages.
+</ParamField>
+
+<ParamField path="--usage" type="flag">
+  Display brief usage information and exit.
+</ParamField>
+
+<ParamField path="--verbose" type="flag">
+  Enable verbose output mode.
+</ParamField>
+
+<ParamField path="--version" type="flag">
+  Display version information and exit.
+</ParamField>
+
+## Core Actions
+
+### System Maintenance
+
+#### fixperms
+
+Fix file permissions for NMIS directories and files.
+
+<CodeGroup>
+```bash Basic
+nmis-cli act=fixperms
+```
+
+```bash Verbose
+nmis-cli act=fixperms verbose=true
+```
+</CodeGroup>
+
+<Note>
+Requires root privileges. Sets ownership to configured `nmis_user:nmis_group` and applies appropriate permissions.
+</Note>
+
+#### config-backup
+
+Create a backup of the current NMIS configuration.
+
+<CodeGroup>
+```bash Basic
+nmis-cli act=config-backup
+```
+
+```bash With Info
+nmis-cli act=config-backup info=t
+```
+</CodeGroup>
+
+#### gettmp (or gettemp)
+
+Display the temporary directory path used by NMIS.
+
+```bash
+nmis-cli act=gettmp
+```
+
+### Database Operations
+
+#### ensure-indexes
+
+Ensure all required database indexes exist. Optionally remove unwanted indexes.
+
+<CodeGroup>
+```bash Basic
+nmis-cli act=ensure-indexes
+```
+
+```bash Drop Unwanted
+nmis-cli act=ensure-indexes drop_unwanted=t
+```
+</CodeGroup>
+
+<ParamField path="drop_unwanted" type="boolean" default="false">
+  Remove indexes that are not defined in the schema.
+</ParamField>
+
+#### dbcleanup
+
+Clean up old data from the database according to retention policies.
+
+<CodeGroup>
+```bash Actual Cleanup
+nmis-cli act=dbcleanup
+```
+
+```bash Simulate
+nmis-cli act=dbcleanup simulate=t info=t
+```
+
+```bash Performance Query
+nmis-cli act=dbcleanup use_performance_query=t
+```
+</CodeGroup>
+
+<ParamField path="simulate" type="boolean" default="false">
+  Dry-run mode - show what would be deleted without actually deleting.
+</ParamField>
+
+<ParamField path="info" type="boolean" default="false">
+  Display detailed information about cleanup operations.
+</ParamField>
+
+<ParamField path="use_performance_query" type="boolean" default="false">
+  Use optimized performance queries for large datasets.
+</ParamField>
+
+#### purge
+
+Purge old files according to configured retention policies.
+
+<CodeGroup>
+```bash Actual Purge
+nmis-cli act=purge
+```
+
+```bash Simulate
+nmis-cli act=purge simulate=t info=t
+```
+</CodeGroup>
+
+### Data Operations
+
+#### noderefresh
+
+Refresh all nodes in the database, updating metadata and running validation.
+
+```bash
+nmis-cli act=noderefresh
+```
+
+#### inventoryrefresh
+
+Refresh inventory data for all nodes.
+
+```bash
+nmis-cli act=inventoryrefresh
+```
+
+#### remove-duplicate-events
+
+Identify and archive duplicate events in the database.
+
+<CodeGroup>
+```bash Dry Run
+nmis-cli act=remove-duplicate-events dryrun=t
+```
+
+```bash Execute
+nmis-cli act=remove-duplicate-events dryrun=f
+```
+</CodeGroup>
+
+### System Status
+
+#### daemon-status (or status)
+
+Display the status of NMIS daemon processes.
+
+```bash
+nmis-cli act=daemon-status
+```
+
+**Output Example:**
+```
+PID             Daemon Role
+12345           nmisd.scheduler
+12346           nmisd.worker
+12347           nmisd.fping
+```
+
+## Job Scheduling
+
+### schedule
+
+Schedule a job for execution by the NMIS daemon.
+
+<CodeGroup>
+```bash Collect Node
+nmis-cli act=schedule job.type=collect job.uuid=abc-123-def at="now"
+```
+
+```bash Update All Nodes
+nmis-cli act=schedule job.type=update at="now+1hour"
+```
+
+```bash Priority Job
+nmis-cli act=schedule job.type=collect job.node=router1 \
+  job.priority=1 job.verbosity=debug
+```
+
+```bash Custom Output
+nmis-cli act=schedule job.type=update job.group=core \
+  job.output=maintenance job.tag=upgrade-2024
+```
+</CodeGroup>
+
+<ParamField path="at" type="time" default="now">
+  When to run the job. Uses `at` command time format (e.g., "now", "now+1hour", "16:00", "tomorrow").
+</ParamField>
+
+<ParamField path="job.type" type="string" required>
+  Type of job to schedule. One of: `collect`, `update`, `update_links`, `services`, `thresholds`, `escalations`, `metrics`, `configbackup`, `purge`, `dbcleanup`, `selftest`, `permission_test`, `plugins`, `delete`, `edit`.
+</ParamField>
+
+<ParamField path="job.priority" type="number" default="1">
+  Job priority between 0 (lowest) and 1 (highest). Manual jobs default to 1.
+</ParamField>
+
+<ParamField path="job.node" type="string">
+  Node name (can be repeated for multiple nodes).
+</ParamField>
+
+<ParamField path="job.uuid" type="string">
+  Node UUID (can be repeated for multiple nodes).
+</ParamField>
+
+<ParamField path="job.group" type="string">
+  Node group name (can be repeated for multiple groups).
+</ParamField>
+
+<ParamField path="job.wantsnmp" type="boolean" default="true">
+  For collect jobs: enable SNMP collection.
+</ParamField>
+
+<ParamField path="job.wantwmi" type="boolean" default="true">
+  For collect jobs: enable WMI collection.
+</ParamField>
+
+<ParamField path="job.phase" type="string">
+  For plugin jobs: `update` or `collect`.
+</ParamField>
+
+<ParamField path="job.force" type="boolean" default="false">
+  Bypass scheduling policies and ignore cached data.
+</ParamField>
+
+<ParamField path="job.verbosity" type="string">
+  Job-specific verbosity: `1-9`, `debug`, `info`, `warn`, `error`, or `fatal`.
+</ParamField>
+
+<ParamField path="job.output" type="string">
+  Save job output to separate file: `/path/prefix` or `prefix`. Path is relative to log directory.
+</ParamField>
+
+<ParamField path="job.tag" type="string">
+  Tag for grouping related jobs (e.g., for post-operation plugins).
+</ParamField>
+
+### list-schedules
+
+List pending and active scheduled jobs.
+
+<CodeGroup>
+```bash All Jobs
+nmis-cli act=list-schedules
+```
+
+```bash Verbose
+nmis-cli act=list-schedules verbose=t
+```
+
+```bash Active Only
+nmis-cli act=list-schedules only=active
+```
+
+```bash Queued Only
+nmis-cli act=list-schedules only=queued
+```
+
+```bash Filter by Type
+nmis-cli act=list-schedules job.type=collect
+```
+</CodeGroup>
+
+<ParamField path="verbose" type="boolean" default="false">
+  Display full job arguments.
+</ParamField>
+
+<ParamField path="only" type="string">
+  Filter: `active` (in-progress only) or `queued` (pending only).
+</ParamField>
+
+<ParamField path="job.*" type="string">
+  Filter by job properties (e.g., `job.type=collect`, `job.priority=1`).
+</ParamField>
+
+### delete-schedule
+
+Remove scheduled job(s) from the queue.
+
+<CodeGroup>
+```bash Single Job
+nmis-cli act=delete-schedule id=507f1f77bcf86cd799439011
+```
+
+```bash All Jobs
+nmis-cli act=delete-schedule id=ALL
+```
+
+```bash Filtered Deletion
+nmis-cli act=delete-schedule id=ALL job.type=collect
+```
+</CodeGroup>
+
+<ParamField path="id" type="string" required>
+  Schedule ID to delete, or `ALL` to delete multiple jobs (with filters).
+</ParamField>
+
+### abort
+
+Abort an active job and terminate its worker process.
+
+```bash
+nmis-cli act=abort id=507f1f77bcf86cd799439011
+```
+
+<Warning>
+This terminates the worker process immediately. Use with caution.
+</Warning>
+
+### schedule-help
+
+Display detailed help for job scheduling.
+
+```bash
+nmis-cli act=schedule-help
+```
+
+## Outage Management
+
+### create-outage
+
+Create a new outage schedule.
+
+<CodeGroup>
+```bash Daily Outage
+nmis-cli act=create-outage \
+  outage.description="Nightly maintenance" \
+  outage.frequency=daily \
+  outage.start="02:00" \
+  outage.end="04:00" \
+  outage.selector.node.group.0="production"
+```
+
+```bash Weekly Outage
+nmis-cli act=create-outage \
+  outage.description="Weekend patching" \
+  outage.change_id="CHG0001234" \
+  outage.frequency=weekly \
+  outage.start="Sat 22:00" \
+  outage.end="Sun 06:00" \
+  outage.selector.node.name.0="server1" \
+  outage.selector.node.name.1="server2"
+```
+
+```bash Monthly Outage
+nmis-cli act=create-outage \
+  outage.description="Monthly updates" \
+  outage.frequency=monthly \
+  outage.start="1 12:00" \
+  outage.end="1 13:30" \
+  outage.selector.node.group.0="core"
+```
+
+```bash One-Time Outage
+nmis-cli act=create-outage \
+  outage.description="Emergency maintenance" \
+  outage.frequency=once \
+  outage.start="2024-12-15T22:00:00+0000" \
+  outage.end="2024-12-15T23:00:00+0000" \
+  outage.selector.config.roleType="distribution"
+```
+</CodeGroup>
+
+<ParamField path="outage.description" type="string" required>
+  Free-form textual description of the outage.
+</ParamField>
+
+<ParamField path="outage.change_id" type="string">
+  Change management ticket identifier for event tagging.
+</ParamField>
+
+<ParamField path="outage.frequency" type="string" required>
+  Outage frequency: `once`, `daily`, `weekly`, or `monthly`.
+</ParamField>
+
+<ParamField path="outage.start" type="string" required>
+  Outage start time. Format depends on frequency:
+  - **daily**: "HH:MM" or "HH:MM:SS"
+  - **weekly**: "MDAY HH:MM" (e.g., "Mon 08:00")
+  - **monthly**: "D HH:MM" (day 1-31, or -1 for last day)
+  - **once**: ISO8601 datetime (e.g., "2024-12-15T22:00:00+0000")
+</ParamField>
+
+<ParamField path="outage.end" type="string" required>
+  Outage end time (same format as start). Note: "24:00" is allowed for daily outages.
+</ParamField>
+
+<ParamField path="outage.options" type="object">
+  Key-value pairs to adjust NMIS behavior during outage.
+</ParamField>
+
+<ParamField path="outage.selector.*" type="string/array">
+  Device selection criteria. Keys: `node.X` or `config.Y`. Values: string, `/regex/`, or array (use indexed entries). All selectors must match for a node to be affected.
+</ParamField>
+
+### update-outage
+
+Update an existing outage schedule.
+
+<CodeGroup>
+```bash Update Description
+nmis-cli act=update-outage id=507f1f77bcf86cd799439011 \
+  outage.description="Updated maintenance window"
+```
+
+```bash Update Time
+nmis-cli act=update-outage id=507f1f77bcf86cd799439011 \
+  outage.start="03:00" outage.end="05:00"
+```
+</CodeGroup>
+
+<ParamField path="id" type="string" required>
+  Outage UUID to update.
+</ParamField>
+
+### show-outage
+
+Display details for a specific outage.
+
+```bash
+nmis-cli act=show-outage id=507f1f77bcf86cd799439011
+```
+
+**Output Example:**
+```
+id=507f1f77bcf86cd799439011
+description=Nightly maintenance
+frequency=daily
+start=02:00
+end=04:00
+selector.node.group.0=production
+```
+
+### list-outages
+
+List all or filtered outages.
+
+<CodeGroup>
+```bash All Outages
+nmis-cli act=list-outages
+```
+
+```bash Filter by Frequency
+nmis-cli act=list-outages frequency=weekly
+```
+
+```bash Filter by Description (Regex)
+nmis-cli act=list-outages description=/maintenance/i
+```
+
+```bash Filter by Change ID
+nmis-cli act=list-outages change_id=CHG0001234
+```
+</CodeGroup>
+
+<ParamField path="filter" type="string">
+  Any outage property to filter on. Supports regex with `/pattern/` or `/pattern/i`.
+</ParamField>
+
+### delete-outage
+
+Delete an outage schedule.
+
+```bash
+nmis-cli act=delete-outage id=507f1f77bcf86cd799439011
+```
+
+### check-outages
+
+Check which outages apply to a node at a specific time.
+
+<CodeGroup>
+```bash Check Current Time
+nmis-cli act=check-outages node=router1
+```
+
+```bash Check Specific Time
+nmis-cli act=check-outages node=router1 time="2024-12-15 22:00"
+```
+
+```bash Check All Nodes
+nmis-cli act=check-outages time="now"
+```
+
+```bash By UUID
+nmis-cli act=check-outages uuid=abc-123-def
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name to check outages for.
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID to check outages for.
+</ParamField>
+
+<ParamField path="time" type="string" default="now">
+  Time to check (Unix timestamp, or parseable datetime string).
+</ParamField>
+
+### outage-help
+
+Display detailed help for outage management.
+
+```bash
+nmis-cli act=outage-help
+```
+
+## Reports
+
+### run-reports
+
+Generate reports for a specific time period.
+
+<CodeGroup>
+```bash All Daily Reports
+nmis-cli act=run-reports period=day type=all
+```
+
+```bash Weekly Health Report
+nmis-cli act=run-reports period=week type=health
+```
+
+```bash Monthly Top10
+nmis-cli act=run-reports period=month type=top10
+```
+
+```bash Response Time Report
+nmis-cli act=run-reports period=day type=response
+```
+</CodeGroup>
+
+<ParamField path="period" type="string" required>
+  Report period: `day`, `week`, or `month`.
+</ParamField>
+
+<ParamField path="type" type="string" required>
+  Report type: `all`, `times`, `health`, `top10`, `outage`, `response`, `avail`, or `port`.
+</ParamField>
+
+## Performance Data Collection
+
+### collect-performance-data
+
+Collect system performance data from the NMIS server.
+
+```bash
+nmis-cli act=collect-performance-data
+```
+
+<Info>
+Reads configuration from `conf/performance` and stores output in `<nmis_var>/system_performance`.
+</Info>
+
+### collect-top-data
+
+Collect system top/CPU/memory statistics.
+
+```bash
+nmis-cli act=collect-top-data
+```
+
+## User Session Management
+
+### clean-sessions
+
+Remove all active sessions for a user.
+
+```bash
+nmis-cli act=clean-sessions user=john.doe
+```
+
+### get-sessions
+
+Display active session counts for all users.
+
+```bash
+nmis-cli act=get-sessions
+```
+
+**Output Example:**
+```
+admin: 2
+john.doe: 1
+jane.smith: 0
+```
+
+### set-last-login
+
+Manually set the last login time for a user.
+
+```bash
+nmis-cli act=set-last-login user=john.doe last_login=1702857600
+```
+
+<ParamField path="user" type="string" required>
+  Username to update.
+</ParamField>
+
+<ParamField path="last_login" type="integer" required>
+  Unix timestamp for last login time.
+</ParamField>
+
+### unlock-user
+
+Unlock a locked user account.
+
+```bash
+nmis-cli act=unlock-user user=john.doe
+```
+
+## Event Notifications
+
+### notify
+
+Manually trigger an event notification.
+
+<CodeGroup>
+```bash Node Down
+nmis-cli act=notify node=router1 event="Node Down" level=Critical
+```
+
+```bash Node Up
+nmis-cli act=notify uuid=abc-123-def event="Node Down" level=Normal
+```
+
+```bash Interface Event
+nmis-cli act=notify node=switch1 event="Interface Down" \
+  element=GigabitEthernet0/1 details="Link failure detected" level=Major
+```
+</CodeGroup>
+
+<ParamField path="node" type="string">
+  Node name (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="uuid" type="string">
+  Node UUID (use `node` or `uuid`).
+</ParamField>
+
+<ParamField path="event" type="string" required>
+  Event name.
+</ParamField>
+
+<ParamField path="element" type="string">
+  Affected element (e.g., interface name).
+</ParamField>
+
+<ParamField path="details" type="string">
+  Additional event details.
+</ParamField>
+
+<ParamField path="level" type="string" default="Normal">
+  Event severity: `Normal`, `Warning`, `Minor`, `Major`, `Critical`, or `Fatal`.
+</ParamField>
+
+<Note>
+When `level=Normal`, the event is cleared. Other levels create/update an active event.
+</Note>
+
+## Exit Codes
+
+- **0**: Success
+- **1**: General error
+- **255**: Invalid action or parameters
+
+## Environment Variables
+
+None required. Configuration is loaded from NMIS config files.
+
+## Files
+
+- **Log File**: `<nmis_logs>/cli.log`
+- **Config**: `<nmis_conf>/Config.nmis`
+- **Temp Dir**: Retrieved via `act=gettmp`
+
+## Examples
+
+### Complete Maintenance Workflow
+
+<CodeGroup>
+```bash 1. Create Outage
+# Schedule maintenance window
+nmis-cli act=create-outage \
+  outage.description="Network upgrade" \
+  outage.change_id="CHG0045678" \
+  outage.frequency=once \
+  outage.start="2024-12-20T02:00:00+0000" \
+  outage.end="2024-12-20T06:00:00+0000" \
+  outage.selector.node.group.0="core"
+```
+
+```bash 2. Check Outage
+# Verify outage applies
+nmis-cli act=check-outages time="2024-12-20 03:00"
+```
+
+```bash 3. Manual Collection
+# Force data collection
+nmis-cli act=schedule job.type=collect job.group=core \
+  job.force=1 job.priority=1
+```
+
+```bash 4. Clean Up
+# Remove outage after completion
+nmis-cli act=delete-outage id=<outage-id>
+```
+</CodeGroup>
+
+### Database Maintenance
+
+<CodeGroup>
+```bash 1. Backup Config
+nmis-cli act=config-backup info=t
+```
+
+```bash 2. Check Indexes
+nmis-cli act=ensure-indexes
+```
+
+```bash 3. Cleanup (Dry Run)
+nmis-cli act=dbcleanup simulate=t info=t
+```
+
+```bash 4. Actual Cleanup
+nmis-cli act=dbcleanup info=t
+```
+
+```bash 5. Purge Old Files
+nmis-cli act=purge info=t
+```
+</CodeGroup>
+
+## See Also
+
+- [node-admin.pl](/api/node-admin) - Node management operations
+- [model_tool.pl](/api/model-tool) - Model development and testing
+- NMIS Configuration Guide
+- Job Scheduling Documentation

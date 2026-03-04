@@ -1,0 +1,726 @@
+---
+title: "NMISNG::Inventory"
+description: "Inventory management and data collection system"
+---
+
+## Overview
+
+The `NMISNG::Inventory` module is the base class for managing network device inventory in NMIS. It handles storage, time-series data, datasets, and provides specialized subclasses for different inventory types.
+
+**Version:** 1.1.0
+
+**Location:** `lib/NMISNG/Inventory.pm`
+
+## Inventory Types
+
+NMIS uses different inventory classes for different concepts:
+
+- **DefaultInventory** - Generic inventory items (most concepts)
+- **InterfaceInventory** - Network interface specific operations
+- **ServiceInventory** - Service monitoring inventory
+
+The appropriate class is automatically selected based on the concept.
+
+## Constructor
+
+### new()
+
+Creates a new inventory object. Typically called via `$node->inventory()` rather than directly.
+
+<ParamField path="concept" type="string" required>
+  Inventory concept (e.g., "interface", "service", "catchall", "storage")
+</ParamField>
+
+<ParamField path="nmisng" type="NMISNG" required>
+  NMISNG parent object
+</ParamField>
+
+<ParamField path="node_uuid" type="string" required>
+  Node UUID this inventory belongs to
+</ParamField>
+
+<ParamField path="cluster_id" type="string" required>
+  Cluster ID
+</ParamField>
+
+<ParamField path="data" type="hash">
+  Inventory data
+</ParamField>
+
+<ParamField path="path" type="array">
+  Inventory path (unique identifier)
+</ParamField>
+
+<ParamField path="path_keys" type="array">
+  Keys used to construct path from data
+</ParamField>
+
+<ParamField path="enabled" type="boolean" default="1">
+  Whether inventory is enabled for collection
+</ParamField>
+
+<ParamField path="historic" type="boolean" default="0">
+  Whether inventory is historic (no longer present on device)
+</ParamField>
+
+<ParamField path="storage" type="hash">
+  Storage paths by subconcept (e.g., `{interface => "/nodes/router01/interface-eth0.rrd"}`)
+</ParamField>
+
+<ParamField path="description" type="string">
+  Human-readable description
+</ParamField>
+
+```perl
+# Usually obtained via node->inventory()
+my ($inventory, $error) = $node->inventory(
+    concept => "interface",
+    data => {index => "1", ifDescr => "GigabitEthernet0/0"},
+    path_keys => ['index'],
+    create => 1
+);
+```
+
+<ResponseField name="inventory" type="NMISNG::Inventory">
+  Returns inventory object or undef on error
+</ResponseField>
+
+## Data Access Methods
+
+### data()
+
+Get or set inventory data.
+
+<ParamField path="newvalue" type="hash">
+  New data hash (marks inventory as dirty)
+</ParamField>
+
+```perl
+# Get data (returns clone)
+my $data = $inventory->data();
+print "Interface: $data->{ifDescr}\n";
+print "Index: $data->{index}\n";
+
+# Modify data
+$data->{ifAlias} = "Uplink to Core";
+$inventory->data($data);
+$inventory->save();
+```
+
+<ResponseField name="data" type="hash">
+  Clone of inventory data hash
+</ResponseField>
+
+<Note>
+  Returns a clone of the data - modifications must be saved back using `data($modified)` then `save()`.
+</Note>
+
+### data_live()
+
+Get direct reference to data (not a clone).
+
+```perl
+# Get live reference (faster for read-only or many modifications)
+my $data_ref = $inventory->data_live();
+$data_ref->{ifAlias} = "New alias";
+$data_ref->{Description} = "Updated";
+# No need to call data($data_ref), changes are direct
+$inventory->save();
+```
+
+<ResponseField name="data" type="hash">
+  Direct reference to data hash (not cloned)
+</ResponseField>
+
+<Note>
+  Use `data_live()` when making multiple changes or for read-only access to avoid cloning overhead. Once called, the object automatically tracks changes and marks itself dirty.
+</Note>
+
+### description()
+
+Get or set inventory description.
+
+```perl
+my $desc = $inventory->description();
+print "Description: $desc\n";
+
+$inventory->description("Primary uplink interface");
+$inventory->save();
+```
+
+<ResponseField name="description" type="string">
+  Current description
+</ResponseField>
+
+## Property Accessors
+
+### concept()
+
+Get inventory concept (read-only).
+
+```perl
+my $concept = $inventory->concept();
+print "Concept: $concept\n"; # e.g., "interface"
+```
+
+<ResponseField name="concept" type="string">
+  Inventory concept
+</ResponseField>
+
+### node_uuid()
+
+Get owning node UUID (read-only).
+
+```perl
+my $uuid = $inventory->node_uuid();
+```
+
+<ResponseField name="uuid" type="string">
+  Node UUID
+</ResponseField>
+
+### cluster_id()
+
+Get cluster ID (read-only).
+
+```perl
+my $cluster = $inventory->cluster_id();
+```
+
+<ResponseField name="cluster_id" type="string">
+  Cluster ID
+</ResponseField>
+
+### id()
+
+Get inventory MongoDB ID (read-only).
+
+```perl
+my $id = $inventory->id();
+print "Inventory ID: $id\n";
+```
+
+<ResponseField name="id" type="ObjectId">
+  MongoDB _id, or undef if not saved
+</ResponseField>
+
+### enabled()
+
+Get or set enabled status.
+
+<ParamField path="newstatus" type="boolean">
+  New enabled status (0 or 1)
+</ParamField>
+
+```perl
+if ($inventory->enabled) {
+    print "Inventory is enabled\n";
+}
+
+# Disable inventory
+$inventory->enabled(0);
+$inventory->save();
+```
+
+<ResponseField name="enabled" type="boolean">
+  Returns 1 if enabled, 0 if disabled
+</ResponseField>
+
+### historic()
+
+Get or set historic status.
+
+<ParamField path="newstatus" type="boolean">
+  New historic status (0 or 1)
+</ParamField>
+
+```perl
+if ($inventory->historic) {
+    print "Inventory is historic (no longer on device)\n";
+}
+
+# Mark as historic
+$inventory->historic(1);
+$inventory->save();
+```
+
+<ResponseField name="historic" type="boolean">
+  Returns 1 if historic, 0 if current
+</ResponseField>
+
+### is_new()
+
+Check if inventory is new (not yet saved).
+
+```perl
+if ($inventory->is_new) {
+    print "Inventory not yet saved\n";
+}
+```
+
+<ResponseField name="is_new" type="boolean">
+  Returns 1 if new, 0 if saved
+</ResponseField>
+
+### lastupdate()
+
+Get last update timestamp.
+
+```perl
+my $timestamp = $inventory->lastupdate();
+if ($timestamp) {
+    print "Last updated: " . localtime($timestamp) . "\n";
+}
+```
+
+<ResponseField name="timestamp" type="integer">
+  Unix timestamp or undef if not saved
+</ResponseField>
+
+## Time-Series Data
+
+### add_timed_data()
+
+Add point-in-time data for this inventory.
+
+<ParamField path="data" type="hash" required>
+  Data hash with dataset values
+</ParamField>
+
+<ParamField path="derived_data" type="hash">
+  Derived/calculated data hash
+</ParamField>
+
+<ParamField path="subconcept" type="string">
+  Subconcept name (required if datasets not provided)
+</ParamField>
+
+<ParamField path="datasets" type="hash">
+  Dataset structure: `{subconcept => {dataset1 => 1, dataset2 => 1}}`
+</ParamField>
+
+<ParamField path="time" type="number">
+  Unix timestamp (defaults to current time)
+</ParamField>
+
+<ParamField path="delay_insert" type="boolean" default="0">
+  Delay database insert until save() called
+</ParamField>
+
+```perl
+# Add interface statistics
+my $error = $inventory->add_timed_data(
+    subconcept => "interface",
+    data => {
+        ifInOctets => 1234567,
+        ifOutOctets => 7654321,
+        ifInErrors => 0,
+        ifOutErrors => 0
+    },
+    derived_data => {
+        inputUtil => 45.2,
+        outputUtil => 67.8
+    },
+    time => time
+);
+
+if ($error) {
+    die "Failed to add timed data: $error";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+<Note>
+  Data is automatically stored in both timed collection (for historical queries) and latest_data collection (for current state lookups).
+</Note>
+
+### get_newest_timed_data()
+
+Retrieve the most recent timed data.
+
+<ParamField path="from_timed" type="boolean" default="0">
+  Get from timed collection instead of latest_data cache
+</ParamField>
+
+```perl
+my $result = $inventory->get_newest_timed_data();
+
+if ($result->{success}) {
+    my $data = $result->{data};
+    my $derived = $result->{derived_data};
+    my $time = $result->{time};
+    
+    # Data organized by subconcept
+    print "Input octets: $data->{interface}{ifInOctets}\n";
+    print "Utilization: $derived->{interface}{inputUtil}%\n";
+    print "Collected at: " . localtime($time) . "\n";
+} else {
+    print "No data available\n";
+}
+```
+
+<ResponseField name="result" type="hash">
+  Hash with:
+  - `success` (boolean)
+  - `data` (hash) - Data by subconcept
+  - `derived_data` (hash) - Derived data by subconcept
+  - `time` (integer) - Timestamp
+  - `error` (string) - Error message if failed
+</ResponseField>
+
+## Dataset Management
+
+### dataset_info()
+
+Get or set dataset information for a subconcept.
+
+<ParamField path="subconcept" type="string" required>
+  Subconcept name
+</ParamField>
+
+<ParamField path="datasets" type="hash">
+  Hash of dataset names => 1
+</ParamField>
+
+```perl
+# Get datasets for subconcept
+my $datasets = $inventory->dataset_info(subconcept => "interface");
+foreach my $ds (keys %$datasets) {
+    print "Dataset: $ds\n";
+}
+
+# Set datasets
+$inventory->dataset_info(
+    subconcept => "interface",
+    datasets => {
+        ifInOctets => 1,
+        ifOutOctets => 1,
+        ifInErrors => 1
+    }
+);
+```
+
+<ResponseField name="datasets" type="hash">
+  Hash of dataset names (keys) with value 1, or empty hash
+</ResponseField>
+
+### data_info()
+
+Get or set data display information for a subconcept.
+
+<ParamField path="subconcept" type="string" required>
+  Subconcept name
+</ParamField>
+
+<ParamField path="enabled" type="boolean">
+  Whether subconcept display is enabled
+</ParamField>
+
+<ParamField path="display_keys" type="array">
+  Array of data keys to display
+</ParamField>
+
+```perl
+# Get data info
+my $info = $inventory->data_info(subconcept => "interface");
+print "Enabled: $info->{enabled}\n";
+print "Display keys: " . join(", ", @{$info->{display_keys}}) . "\n";
+
+# Set data info
+my $error = $inventory->data_info(
+    subconcept => "interface",
+    enabled => 1,
+    display_keys => ['ifDescr', 'ifAlias', 'Description']
+);
+```
+
+<ResponseField name="info" type="hash">
+  Hash with `enabled` (boolean) and `display_keys` (array), or error string
+</ResponseField>
+
+## Storage Management
+
+### storage()
+
+Get or set storage paths.
+
+<ParamField path="newstorage" type="hash">
+  Hash of subconcept => storage_info
+</ParamField>
+
+```perl
+# Get storage
+my $storage = $inventory->storage();
+foreach my $subconcept (keys %$storage) {
+    my $rrd_path = $storage->{$subconcept}{rrd};
+    print "$subconcept RRD: $rrd_path\n";
+}
+
+# Set storage
+$storage->{interface}{rrd} = "/nodes/router01/interface-eth0.rrd";
+$inventory->storage($storage);
+```
+
+<ResponseField name="storage" type="hash">
+  Clone of storage structure
+</ResponseField>
+
+### find_subconcept_type_storage()
+
+Look up storage path for a specific subconcept and type.
+
+<ParamField path="subconcept" type="string" required>
+  Subconcept name
+</ParamField>
+
+<ParamField path="type" type="string" default="rrd">
+  Storage type
+</ParamField>
+
+```perl
+my $rrd_path = $inventory->find_subconcept_type_storage(
+    subconcept => "interface",
+    type => "rrd"
+);
+
+if ($rrd_path) {
+    print "RRD file: $rrd_path\n";
+}
+```
+
+<ResponseField name="path" type="string">
+  Storage path or undef if not found
+</ResponseField>
+
+### set_subconcept_type_storage()
+
+Set storage path for a subconcept and type.
+
+<ParamField path="subconcept" type="string" required>
+  Subconcept name
+</ParamField>
+
+<ParamField path="type" type="string" default="rrd">
+  Storage type
+</ParamField>
+
+<ParamField path="data" type="string">
+  Storage path (undef to delete)
+</ParamField>
+
+```perl
+$inventory->set_subconcept_type_storage(
+    subconcept => "interface",
+    type => "rrd",
+    data => "/nodes/router01/interface-eth0.rrd"
+);
+
+# Delete storage entry
+$inventory->set_subconcept_type_storage(
+    subconcept => "interface",
+    type => "rrd",
+    data => undef
+);
+```
+
+## Path Management
+
+### path()
+
+Get or recalculate inventory path.
+
+<ParamField path="recalculate" type="boolean" default="0">
+  Force path recalculation
+</ParamField>
+
+```perl
+my $path = $inventory->path();
+if (ref($path) eq "ARRAY") {
+    print "Path: " . join("/", @$path) . "\n";
+} else {
+    print "Path error: $path\n";
+}
+```
+
+<ResponseField name="path" type="array">
+  Returns arrayref on success, error string on failure
+</ResponseField>
+
+### path_keys()
+
+Get or set path keys.
+
+<ParamField path="newvalue" type="array">
+  New path keys array
+</ParamField>
+
+```perl
+my $keys = $inventory->path_keys();
+print "Path keys: " . join(", ", @$keys) . "\n";
+```
+
+<ResponseField name="keys" type="array">
+  Clone of path keys array
+</ResponseField>
+
+## Inventory Lifecycle
+
+### save()
+
+Save inventory to database.
+
+<ParamField path="node" type="NMISNG::Node">
+  Node object (required for new inventory)
+</ParamField>
+
+```perl
+my ($op, $error) = $inventory->save(node => $node);
+
+if ($op > 0) {
+    print "Inventory saved\n";
+} elsif ($op == 0) {
+    print "No changes to save\n";
+} else {
+    print "Save failed: $error\n";
+}
+```
+
+<ResponseField name="result" type="tuple">
+  Returns (operation_count, error_message). operation_count is 1 for success, 0 for no changes, -1 for error
+</ResponseField>
+
+### delete()
+
+Delete inventory and associated data.
+
+<ParamField path="keep_rrd" type="boolean" default="0">
+  Keep RRD files (don't delete them)
+</ParamField>
+
+```perl
+my ($success, $message) = $inventory->delete(keep_rrd => 0);
+
+if ($success) {
+    print "Inventory deleted\n";
+} else {
+    print "Delete failed: $message\n";
+}
+```
+
+<ResponseField name="result" type="tuple">
+  Returns (success, message) or (0, error_message)
+</ResponseField>
+
+<Note>
+  Deletes inventory record, all timed data, latest data, and RRD files (unless keep_rrd is true).
+</Note>
+
+### reload()
+
+Reload inventory from database.
+
+```perl
+my $error = $inventory->reload();
+if ($error) {
+    die "Failed to reload: $error";
+}
+```
+
+<ResponseField name="error" type="string">
+  Returns undef on success, error message on failure
+</ResponseField>
+
+## Interface Inventory
+
+The `InterfaceInventory` class provides additional methods for network interfaces.
+
+### Interface-Specific Accessors
+
+```perl
+# Get interface properties
+my $ifDescr = $inventory->ifDescr();
+my $ifAlias = $inventory->ifAlias();
+my $ifIndex = $inventory->ifIndex();
+my $ifType = $inventory->ifType();
+my $ifAdminStatus = $inventory->ifAdminStatus();
+my $ifOperStatus = $inventory->ifOperStatus();
+
+# Get IP information (array of hashes)
+my $ips = $inventory->ip();
+foreach my $ip_info (@$ips) {
+    print "IP: $ip_info->{ipAdEntAddr}\n";
+    print "Netmask: $ip_info->{ipAdEntNetMask}\n";
+    print "Subnet: $ip_info->{ipSubnet}\n";
+}
+```
+
+### Interface Speed Methods
+
+```perl
+# Get interface speeds
+my $speed = $inventory->ifSpeed();      # Overall speed
+my $speed_in = $inventory->ifSpeedIn(); # Input speed
+my $speed_out = $inventory->ifSpeedOut(); # Output speed
+
+# Get formatted speed string
+my $speed_str = $inventory->speed();
+print "Speed: $speed_str\n"; # e.g., "1 Gbps" or "IN: 100 Mbps OUT: 50 Mbps"
+
+# Get maximum values for RRD
+my $max_octets = $inventory->max_octets();
+my $max_bytes = $inventory->max_bytes();
+my $max_packets = $inventory->max_packets();
+```
+
+## Service Inventory
+
+The `ServiceInventory` class is used for service monitoring.
+
+### Service-Specific Features
+
+```perl
+# Service inventory requires 'service' and 'uuid' in data
+my ($service_inv, $error) = $node->inventory(
+    concept => "service",
+    data => {
+        service => "HTTP",
+        # uuid is auto-generated from service name + node uuid
+    },
+    create => 1
+);
+
+my $data = $service_inv->data();
+print "Service: $data->{service}\n";
+print "UUID: $data->{uuid}\n";
+```
+
+<Note>
+  ServiceInventory automatically generates a deterministic UUID from the service name and node UUID.
+</Note>
+
+## Utility Functions
+
+### get_inventory_class()
+
+Get the appropriate inventory class for a concept (class method).
+
+```perl
+my $class = NMISNG::Inventory::get_inventory_class("interface");
+print "Class: $class\n"; # NMISNG::Inventory::InterfaceInventory
+
+my $class = NMISNG::Inventory::get_inventory_class("custom");
+print "Class: $class\n"; # NMISNG::Inventory::DefaultInventory
+```
+
+<ResponseField name="class" type="string">
+  Perl class name for the concept
+</ResponseField>
+
+## See Also
+
+- [NMISNG](/api/nmisng) - Core NMISNG library
+- [NMISNG::Node](/api/node) - Node operations
+- [NMISNG::Sys](/api/sys) - System operations and SNMP
