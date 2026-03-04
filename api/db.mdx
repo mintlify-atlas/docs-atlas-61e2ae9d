@@ -1,0 +1,237 @@
+---
+title: NMISNG::DB
+description: Database operations and MongoDB interface
+---
+
+## Overview
+
+The `NMISNG::DB` module provides database connectivity and operations for NMIS. It manages MongoDB connections, collections, and provides helper methods for database operations.
+
+**Version**: 9.6.5
+
+**Location**: `lib/NMISNG/DB.pm`
+
+## Database Connection
+
+### connect()
+
+Establishes connection to MongoDB database.
+
+<ParamField path="config" type="hash" required>
+  Configuration hash containing database credentials:
+  - `db_server`: MongoDB server address
+  - `db_name`: Database name
+  - `db_username`: Username for authentication
+  - `db_password`: Password for authentication
+</ParamField>
+
+```perl
+use NMISNG::DB;
+
+my $db_config = {
+    db_server => 'localhost:27017',
+    db_name => 'nmis',
+    db_username => 'nmis',
+    db_password => 'password'
+};
+
+my $db = NMISNG::DB::connect($db_config);
+```
+
+## Collections
+
+NMIS uses several MongoDB collections:
+
+| Collection | Purpose |
+|------------|----------|
+| nodes | Node configuration and properties |
+| inventory | Interface and component inventory |
+| events | Active and historical events |
+| opstatus | Operational status cache |
+| queue | Job queue for scheduled tasks |
+| logs | Activity and audit logs |
+
+## Database Operations
+
+### get_db_handle()
+
+Returns the MongoDB database handle.
+
+```perl
+my $dbh = $nmisng->get_db_handle();
+```
+
+### get_collection()
+
+Returns a specific MongoDB collection.
+
+<ParamField path="name" type="string" required>
+  Collection name (e.g., 'nodes', 'inventory', 'events')
+</ParamField>
+
+```perl
+my $nodes_collection = $nmisng->get_collection('nodes');
+my $cursor = $nodes_collection->find({group => 'Network'});
+```
+
+## Index Management
+
+### ensure_indexes()
+
+Creates or updates database indexes for optimal query performance.
+
+```perl
+$nmisng->ensure_indexes();
+```
+
+This creates indexes on:
+- `nodes`: name (unique), cluster_id, group
+- `inventory`: node_uuid, concept, enabled
+- `events`: node_uuid, event, time, level
+
+## Database Maintenance
+
+### dbcleanup()
+
+Removes old data based on retention policies.
+
+<ParamField path="age" type="number">
+  Age in days for data retention (default from config)
+</ParamField>
+
+```perl
+# Clean events older than 90 days
+$nmisng->dbcleanup(age => 90);
+```
+
+### compact_database()
+
+Compacts database files to reclaim disk space.
+
+```perl
+$db->compact_database();
+```
+
+<Warning>
+Compaction can be resource-intensive. Run during maintenance windows.
+</Warning>
+
+## Query Helpers
+
+### get_nodes_model()
+
+Query nodes with filtering and pagination.
+
+```perl
+my $model = $nmisng->get_nodes_model(
+    filter => {group => 'Network'},
+    fields => {name => 1, host => 1},
+    sort => {name => 1},
+    limit => 100
+);
+```
+
+### get_inventory_model()
+
+Query inventory items.
+
+```perl
+my $model = $nmisng->get_inventory_model(
+    filter => {concept => 'interface', enabled => 1}
+);
+```
+
+### get_events_model()
+
+Query events with filtering.
+
+```perl
+my $model = $nmisng->get_events_model(
+    filter => {level => 'Major', current => 1}
+);
+```
+
+## Connection Management
+
+### Authentication
+
+NMIS uses SCRAM-SHA-256 authentication:
+
+```perl
+my $client = MongoDB::MongoClient->new(
+    host => "mongodb://localhost:27017",
+    username => $config->{db_username},
+    password => $config->{db_password},
+    auth_mechanism => 'SCRAM-SHA-256',
+    ssl => $config->{db_ssl} // 0
+);
+```
+
+### Connection Pooling
+
+MongoDB driver manages connection pooling automatically:
+- Default max pool size: 100
+- Idle timeout: 10 minutes
+- Connection timeout: 30 seconds
+
+## Error Handling
+
+```perl
+eval {
+    my $result = $collection->insert_one($document);
+};
+if ($@) {
+    $nmisng->log->error("Database error: $@");
+}
+```
+
+## Performance Considerations
+
+### Indexes
+
+Always query using indexed fields:
+- `nodes.name`
+- `inventory.node_uuid`
+- `events.time`
+
+### Projections
+
+Limit returned fields:
+
+```perl
+my $cursor = $collection->find(
+    {group => 'Network'},
+    {projection => {name => 1, host => 1}}
+);
+```
+
+### Bulk Operations
+
+Use bulk operations for multiple updates:
+
+```perl
+my $bulk = $collection->initialize_ordered_bulk_op;
+$bulk->insert_one($_) for @documents;
+$bulk->execute();
+```
+
+## Configuration
+
+Database settings in `Config.nmis`:
+
+```perl
+'database' => {
+    'db_server' => 'localhost:27017',
+    'db_name' => 'nmis',
+    'db_username' => 'nmis',
+    'db_password' => 'password',
+    'db_ssl' => 0,
+    'db_query_timeout' => 30000
+}
+```
+
+## See Also
+
+- [NMISNG Core Library](/api/nmisng)
+- [Database Administration](/administration/database)
+- [Installation Guide](/installation)

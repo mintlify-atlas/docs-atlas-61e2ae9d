@@ -1,0 +1,327 @@
+---
+title: NMISNG::Auth
+description: Authentication and authorization module
+---
+
+## Overview
+
+The `NMISNG::Auth` module handles user authentication and authorization for NMIS. It supports multiple authentication backends including local files, LDAP, RADIUS, TACACS+, and more.
+
+**Version**: 9.6.5
+
+**Location**: `lib/NMISNG/Auth.pm`
+
+## Authentication
+
+### authenticate()
+
+Authenticates a user against configured authentication backends.
+
+<ParamField path="username" type="string" required>
+  Username to authenticate
+</ParamField>
+
+<ParamField path="password" type="string" required>
+  Password (plaintext, will be hashed)
+</ParamField>
+
+<ParamField path="config" type="hash">
+  Configuration hash with auth settings
+</ParamField>
+
+```perl
+use NMISNG::Auth;
+
+my $auth = NMISNG::Auth->new(config => $config);
+my $user = $auth->authenticate(
+    username => 'admin',
+    password => 'secret123'
+);
+
+if ($user) {
+    print "Authenticated: " . $user->{username};
+} else {
+    print "Authentication failed";
+}
+```
+
+**Returns**: User hash on success, undef on failure
+
+## Supported Authentication Methods
+
+### Local (htpasswd)
+
+Uses Apache htpasswd file format.
+
+**Config**:
+```perl
+'auth_method' => 'htpasswd',
+'auth_htpasswd_file' => '/usr/local/nmis9/conf/users.dat'
+```
+
+**Password hashing**: bcrypt
+
+### LDAP/Active Directory
+
+Authenticates against LDAP server.
+
+**Config**:
+```perl
+'auth_method' => 'ldap',
+'auth_ldap_server' => 'ldap://ldap.example.com',
+'auth_ldap_dn' => 'cn=%s,ou=users,dc=example,dc=com',
+'auth_ldap_ssl' => 1
+```
+
+### RADIUS
+
+Authenticates via RADIUS server.
+
+**Config**:
+```perl
+'auth_method' => 'radius',
+'auth_radius_server' => 'radius.example.com',
+'auth_radius_secret' => 'sharedsecret'
+```
+
+### TACACS+
+
+Authenticates via TACACS+ server.
+
+**Config**:
+```perl
+'auth_method' => 'tacacsplus',
+'auth_tacacs_server' => 'tacacs.example.com',
+'auth_tacacs_secret' => 'secret'
+```
+
+### PAM
+
+Uses system PAM authentication.
+
+**Config**:
+```perl
+'auth_method' => 'pam',
+'auth_pam_service' => 'nmis'
+```
+
+## Authorization
+
+### check_access()
+
+Checks if user has required privilege level.
+
+<ParamField path="user" type="hash" required>
+  User object from authentication
+</ParamField>
+
+<ParamField path="required_priv" type="number" required>
+  Required privilege level (0-5)
+</ParamField>
+
+```perl
+if ($auth->check_access($user, required_priv => 1)) {
+    # User has admin privileges
+}
+```
+
+## Privilege Levels
+
+| Level | Name | Permissions |
+|-------|------|-------------|
+| 0 | Super Admin | Full system access |
+| 1 | Administrator | Manage nodes, config |
+| 2 | Power User | Manage own nodes |
+| 3 | Operator | Acknowledge events |
+| 4 | Monitor | View status only |
+| 5 | Guest | Limited view access |
+
+## User Management
+
+### get_user_config()
+
+Retrieves user configuration from Users.nmis.
+
+```perl
+my $user_config = $auth->get_user_config($username);
+print "Privilege: " . $user_config->{privilege};
+```
+
+### update_user()
+
+Updates user configuration.
+
+<ParamField path="username" type="string" required>
+  Username to update
+</ParamField>
+
+<ParamField path="properties" type="hash" required>
+  User properties to update
+</ParamField>
+
+```perl
+$auth->update_user(
+    username => 'john',
+    properties => {
+        privilege => 2,
+        email => 'john@example.com'
+    }
+);
+```
+
+## Session Management
+
+### create_session()
+
+Creates a new user session.
+
+```perl
+my $session_id = $auth->create_session(
+    user => $user,
+    remote_addr => $ENV{REMOTE_ADDR}
+);
+```
+
+### validate_session()
+
+Validates existing session.
+
+```perl
+my $user = $auth->validate_session($session_id);
+```
+
+### destroy_session()
+
+Ends user session (logout).
+
+```perl
+$auth->destroy_session($session_id);
+```
+
+## Password Management
+
+### hash_password()
+
+Hashes password using bcrypt.
+
+```perl
+my $hashed = $auth->hash_password('plaintext_password');
+```
+
+### verify_password()
+
+Verifies password against hash.
+
+```perl
+if ($auth->verify_password('plaintext', $hashed)) {
+    print "Password correct";
+}
+```
+
+## Account Lockout
+
+Prevents brute force attacks:
+
+**Config**:
+```perl
+'auth_lockout_enabled' => 1,
+'auth_lockout_attempts' => 5,
+'auth_lockout_duration' => 300  # seconds
+```
+
+### check_lockout()
+
+```perl
+if ($auth->is_locked_out($username)) {
+    print "Account temporarily locked";
+}
+```
+
+## LDAP Group Mapping
+
+Map LDAP groups to NMIS privileges.
+
+**AuthLdapPrivs.nmis**:
+```perl
+'cn=nmis-admins,ou=groups' => 1,
+'cn=nmis-operators,ou=groups' => 3,
+'cn=nmis-viewers,ou=groups' => 5
+```
+
+### get_ldap_privileges()
+
+```perl
+my $privilege = $auth->get_ldap_privileges($username);
+```
+
+## Security Features
+
+### Password Requirements
+
+- Minimum length: 8 characters
+- Complexity: Letters + numbers
+- Expiry: Configurable
+- History: Prevents reuse
+
+### SSL/TLS
+
+Force HTTPS connections:
+
+```perl
+'auth_require_https' => 1
+```
+
+### Two-Factor Authentication
+
+Supports TOTP (Time-based One-Time Password):
+
+```perl
+'auth_2fa_enabled' => 1,
+'auth_2fa_issuer' => 'NMIS'
+```
+
+## Troubleshooting
+
+### Authentication Failures
+
+Check logs:
+```bash
+tail -f /usr/local/nmis9/logs/auth.log
+```
+
+Common issues:
+- Incorrect LDAP DN format
+- RADIUS secret mismatch
+- Password expired
+- Account locked out
+
+### Debug Mode
+
+Enable auth debugging:
+```perl
+'auth_debug' => 1
+```
+
+## Configuration Example
+
+Complete auth configuration:
+
+```perl
+'authentication' => {
+    'auth_method' => 'ldap',
+    'auth_ldap_server' => 'ldaps://ldap.example.com',
+    'auth_ldap_dn' => 'uid=%s,ou=people,dc=example,dc=com',
+    'auth_ldap_ssl' => 1,
+    'auth_ldap_group_base' => 'ou=groups,dc=example,dc=com',
+    'auth_require_https' => 1,
+    'auth_lockout_enabled' => 1,
+    'auth_lockout_attempts' => 5,
+    'auth_session_timeout' => 3600
+}
+```
+
+## See Also
+
+- [Access Control Configuration](/configuration/access-control)
+- [Administration Tools](/administration/cli-tools)
+- [Troubleshooting](/administration/troubleshooting)

@@ -91,7 +91,9 @@
               "api/nmisng",
               "api/node",
               "api/inventory",
-              "api/events"
+              "api/events",
+              "api/db",
+              "api/auth"
             ]
           },
           {
